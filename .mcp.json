@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "oni": {
+      "command": "agent/.venv/bin/python",
+      "args": ["-m", "oni_ai.mcp_server"],
+      "env": {"PYTHONPATH": "agent"}
+    }
+  }
+}

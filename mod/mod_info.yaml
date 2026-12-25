@@ -1,0 +1,5 @@
+requiredDlcIds: []
+forbiddenDlcIds: []
+minimumSupportedBuild: 652372
+version: "0.3.0"
+APIVersion: 2
