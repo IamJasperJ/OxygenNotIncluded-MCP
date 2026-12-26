@@ -1,10 +1,12 @@
 """Lazy, reconnecting stdio MCP tools with a persistent bounded event buffer."""
 
+import argparse
 import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from .protocol import Overlay
@@ -330,5 +332,37 @@ async def wait(
 register_management_tools(mcp, session, READ_ONLY, CHANGE_STATE)
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Oxygen Not Included MCP Server")
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "streamable-http"),
+        default=os.environ.get("ONI_MCP_TRANSPORT", "stdio"),
+    )
+    parser.add_argument("--host", default=os.environ.get("ONI_MCP_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("ONI_MCP_PORT", "8766")))
+    parser.add_argument("--path", default=os.environ.get("ONI_MCP_PATH", "/mcp"))
+    parser.add_argument("--allowed-hosts", default=os.environ.get("ONI_MCP_ALLOWED_HOSTS", ""))
+    args = parser.parse_args()
+    if args.transport == "streamable-http":
+        allowed = ["127.0.0.1:*", "localhost:*", f"{args.host}:*"]
+        for item in args.allowed_hosts.split(","):
+            host_entry = item.strip()
+            if host_entry and host_entry not in allowed:
+                allowed.append(host_entry)
+        mcp.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            streamable_http_path=args.path,
+            transport_security=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=allowed,
+            ),
+        )
+    else:
+        mcp.run(transport="stdio")
+
+
 if __name__ == "__main__":
-    mcp.run(transport="stdio")
+    main()
