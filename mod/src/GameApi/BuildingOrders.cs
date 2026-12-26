@@ -165,7 +165,6 @@ namespace OniAiBridge.GameApi
             int placed = 0;
             GameObject preview = def.BuildingPreview == null ? null : UnityEngine.Object.Instantiate(def.BuildingPreview);
             var previewRotatable = preview == null ? null : preview.GetComponent<Rotatable>();
-            var previewLogicPorts = preview == null ? null : preview.GetComponent<LogicPorts>();
             try
             {
                 if (previewRotatable != null)
@@ -192,15 +191,11 @@ namespace OniAiBridge.GameApi
                     if (preview != null)
                     {
                         preview.transform.position = pos;
-                        if (previewLogicPorts != null)
-                        {
-                            previewLogicPorts.OnMove();
-                        }
                     }
                     var sourceGo = preview ?? def.BuildingPreview;
                     string reason;
-                    // RUNTIME: use a positioned temporary preview clone so LogicPorts/Rotatable validation
-                    // resolves port cells at the target anchor instead of the shared prefab origin.
+                    // RUNTIME: use a positioned temporary preview clone without calling LogicPorts.OnMove()
+                    // (which registers physical ports); AreLogicPortsInValidPositions calls HackRefreshVisualizers().
                     if (!def.IsValidPlaceLocation(sourceGo, anchor, orientation, false, out reason, true))
                     {
                         skipped.Add(point, "invalid_location", reason ?? "");
