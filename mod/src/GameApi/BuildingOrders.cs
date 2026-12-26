@@ -195,8 +195,11 @@ namespace OniAiBridge.GameApi
                     var sourceGo = preview ?? def.BuildingPreview;
                     string reason;
                     // RUNTIME: use a positioned temporary preview clone without calling LogicPorts.OnMove()
-                    // (which registers physical ports); AreLogicPortsInValidPositions calls HackRefreshVisualizers().
-                    if (!def.IsValidPlaceLocation(sourceGo, anchor, orientation, false, out reason, true))
+                    // (which registers physical ports); AreLogicPortsInValidPositions calls HackRefreshVisualizers(),
+                    // so we remove its temporary visual elements from logicCircuitManager immediately afterward.
+                    bool valid = def.IsValidPlaceLocation(sourceGo, anchor, orientation, false, out reason, true);
+                    RemovePreviewLogicPorts(preview);
+                    if (!valid)
                     {
                         skipped.Add(point, "invalid_location", reason ?? "");
                         continue;
@@ -204,6 +207,7 @@ namespace OniAiBridge.GameApi
                     if (!dryRun)
                     {
                         var plan = def.TryPlace(sourceGo, Grid.CellToPosCCC(anchor, def.SceneLayer), orientation, selected);
+                        RemovePreviewLogicPorts(preview);
                         if (plan == null)
                         {
                             skipped.Add(point, "invalid_location", "游戏未能放置建造指令");
@@ -217,6 +221,7 @@ namespace OniAiBridge.GameApi
             }
             finally
             {
+                RemovePreviewLogicPorts(preview);
                 if (preview != null)
                 {
                     UnityEngine.Object.DestroyImmediate(preview);
@@ -230,6 +235,27 @@ namespace OniAiBridge.GameApi
                 result["footprint"] = Footprint(points[0].X, points[0].Y, width, height);
             }
             return result;
+        }
+
+        private static void RemovePreviewLogicPorts(GameObject preview)
+        {
+            var ports = preview == null ? null : preview.GetComponent<LogicPorts>();
+            var manager = Game.Instance == null ? null : Game.Instance.logicCircuitManager;
+            if (ports == null || manager == null) return;
+            if (ports.inputPorts != null)
+            {
+                foreach (var elem in ports.inputPorts)
+                {
+                    if (elem != null) manager.RemoveVisElem(elem);
+                }
+            }
+            if (ports.outputPorts != null)
+            {
+                foreach (var elem in ports.outputPorts)
+                {
+                    if (elem != null) manager.RemoveVisElem(elem);
+                }
+            }
         }
 
         private void RememberPendingOrder(WorldContainer world, int cell)
