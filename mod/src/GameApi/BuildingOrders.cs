@@ -163,42 +163,69 @@ namespace OniAiBridge.GameApi
                 : options.First(tag => tag.Name == materials[i])).ToList();
             var skipped = new SkippedCells();
             int placed = 0;
-            foreach (var point in points)
+            GameObject preview = def.BuildingPreview == null ? null : UnityEngine.Object.Instantiate(def.BuildingPreview);
+            var previewRotatable = preview == null ? null : preview.GetComponent<Rotatable>();
+            var previewLogicPorts = preview == null ? null : preview.GetComponent<LogicPorts>();
+            try
             {
-                bool explored = true;
-                for (int dy = 0; explored && dy < height; dy++)
+                if (previewRotatable != null)
                 {
-                    for (int dx = 0; explored && dx < width; dx++)
+                    previewRotatable.SetOrientation(orientation);
+                }
+                foreach (var point in points)
+                {
+                    bool explored = true;
+                    for (int dy = 0; explored && dy < height; dy++)
                     {
-                        explored = IsExplored(Grid.XYToCell(point.X + dx, point.Y + dy));
+                        for (int dx = 0; explored && dx < width; dx++)
+                        {
+                            explored = IsExplored(Grid.XYToCell(point.X + dx, point.Y + dy));
+                        }
                     }
-                }
-                if (!explored)
-                {
-                    skipped.Add(point, "unexplored");
-                    continue;
-                }
-                int anchor = Grid.XYToCell(point.X - left, point.Y - bottom);
-                string reason;
-                // RUNTIME: the preview prefab is a read-only source for placement checks, and TryPlace
-                // creates a pending blueprint even in debug mode. Compare dry_run and real placement.
-                if (!def.IsValidPlaceLocation(def.BuildingPreview, anchor, orientation, false, out reason, true))
-                {
-                    skipped.Add(point, "invalid_location", reason ?? "");
-                    continue;
-                }
-                if (!dryRun)
-                {
-                    var plan = def.TryPlace(def.BuildingPreview, Grid.CellToPosCCC(anchor, def.SceneLayer), orientation, selected);
-                    if (plan == null)
+                    if (!explored)
                     {
-                        skipped.Add(point, "invalid_location", "游戏未能放置建造指令");
+                        skipped.Add(point, "unexplored");
                         continue;
                     }
-                    ApplyPriority(plan.transform, priority);
-                    RememberPendingOrder(world, anchor);
+                    int anchor = Grid.XYToCell(point.X - left, point.Y - bottom);
+                    var pos = Grid.CellToPosCBC(anchor, def.SceneLayer);
+                    if (preview != null)
+                    {
+                        preview.transform.position = pos;
+                        if (previewLogicPorts != null)
+                        {
+                            previewLogicPorts.OnMove();
+                        }
+                    }
+                    var sourceGo = preview ?? def.BuildingPreview;
+                    string reason;
+                    // RUNTIME: use a positioned temporary preview clone so LogicPorts/Rotatable validation
+                    // resolves port cells at the target anchor instead of the shared prefab origin.
+                    if (!def.IsValidPlaceLocation(sourceGo, anchor, orientation, false, out reason, true))
+                    {
+                        skipped.Add(point, "invalid_location", reason ?? "");
+                        continue;
+                    }
+                    if (!dryRun)
+                    {
+                        var plan = def.TryPlace(sourceGo, Grid.CellToPosCCC(anchor, def.SceneLayer), orientation, selected);
+                        if (plan == null)
+                        {
+                            skipped.Add(point, "invalid_location", "游戏未能放置建造指令");
+                            continue;
+                        }
+                        ApplyPriority(plan.transform, priority);
+                        RememberPendingOrder(world, anchor);
+                    }
+                    placed++;
                 }
-                placed++;
+            }
+            finally
+            {
+                if (preview != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(preview);
+                }
             }
             var result = skipped.Result("placed", placed);
             result["dry_run"] = dryRun;

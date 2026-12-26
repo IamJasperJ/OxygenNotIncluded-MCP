@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using OniAiBridge.Net;
+using UnityEngine;
 
 namespace OniAiBridge.GameApi
 {
@@ -61,13 +62,26 @@ namespace OniAiBridge.GameApi
                 throw Unavailable("path_unavailable");
 
             var existing = new HashSet<int>();
+            var cellObjects = new Dictionary<int, GameObject>();
+            var physicalCells = new HashSet<int>();
             foreach (var plan in ActivePlans().Where(p => p.Def.PrefabID == id))
-                existing.UnionWith(plan.PlacementCells);
+            {
+                foreach (int cell in plan.PlacementCells)
+                {
+                    existing.Add(cell);
+                    cellObjects[cell] = plan.gameObject;
+                }
+            }
             foreach (int cell in requested)
             {
                 var obj = Grid.Objects[cell, (int)def.ObjectLayer];
                 var complete = obj == null ? null : obj.GetComponent<BuildingComplete>();
-                if (complete != null && complete.Def.PrefabID == id) existing.Add(cell);
+                if (complete != null && complete.Def.PrefabID == id)
+                {
+                    existing.Add(cell);
+                    cellObjects[cell] = complete.gameObject;
+                    physicalCells.Add(cell);
+                }
             }
 
             var present = new HashSet<int>();
@@ -98,10 +112,11 @@ namespace OniAiBridge.GameApi
                 RememberPendingOrder(world, cell);
                 placed++;
                 present.Add(cell);
+                cellObjects[cell] = plan;
             }
 
-            // RUNTIME: AddConnection with is_physical_building=false links blueprint/preview utility paths
-            // without touching PlanScreen UI tools; verify both new-to-new and new-to-existing connections in game.
+            // RUNTIME: Update both networkMgr connections and KAnimGraphTileVisualizer.Connections on
+            // blueprints/completed utilities so finished buildings preserve connections after construction.
             for (int i = 1; i < cells.Count; i++)
             {
                 int cellA = requested[i - 1];
@@ -110,12 +125,16 @@ namespace OniAiBridge.GameApi
                 if (!present.Contains(cellA) || !present.Contains(cellB) ||
                     !TryStepDirection(cells[i - 1], cells[i], out forward, out backward))
                     continue;
+                bool physA = physicalCells.Contains(cellA);
+                bool physB = physicalCells.Contains(cellB);
                 string failReason;
-                if (networkMgr.CanAddConnection(forward, cellA, false, out failReason) &&
-                    networkMgr.CanAddConnection(backward, cellB, false, out failReason))
+                if (networkMgr.CanAddConnection(forward, cellA, physA, out failReason) &&
+                    networkMgr.CanAddConnection(backward, cellB, physB, out failReason))
                 {
-                    networkMgr.AddConnection(forward, cellA, false);
-                    networkMgr.AddConnection(backward, cellB, false);
+                    networkMgr.AddConnection(forward, cellA, physA);
+                    networkMgr.AddConnection(backward, cellB, physB);
+                    ApplyTileConnection(cellObjects, cellA, forward);
+                    ApplyTileConnection(cellObjects, cellB, backward);
                 }
             }
 
@@ -124,6 +143,16 @@ namespace OniAiBridge.GameApi
             result["materials"] = new JArray(selected.Select(tag => tag.Name));
             result["unexpected"] = new JArray();
             return result;
+        }
+
+        private static void ApplyTileConnection(Dictionary<int, GameObject> cellObjects, int cell, UtilityConnections dir)
+        {
+            GameObject obj;
+            if (!cellObjects.TryGetValue(cell, out obj) || obj == null) return;
+            var vis = obj.GetComponent<KAnimGraphTileVisualizer>();
+            if (vis == null) return;
+            vis.UpdateConnections(vis.Connections | dir);
+            vis.Refresh();
         }
     }
 }

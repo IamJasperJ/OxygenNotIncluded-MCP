@@ -70,7 +70,7 @@ namespace OniAiBridge.GameApi
             {
                 if (queued.Error != null)
                 {
-                    Debug.LogException(queued.Error);
+                    Debug.LogWarning("[OniAiBridge] " + queued.Error);
                 }
                 else
                 {
@@ -86,7 +86,7 @@ namespace OniAiBridge.GameApi
             {
                 if (!failed)
                 {
-                    Debug.LogException(error);
+                    Debug.LogWarning("[OniAiBridge] " + error);
                 }
                 failed = true;
             }

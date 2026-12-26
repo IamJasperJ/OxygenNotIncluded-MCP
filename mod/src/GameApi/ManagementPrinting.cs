@@ -25,10 +25,15 @@ namespace OniAiBridge.GameApi
             return Components.Telepads.Items.FirstOrDefault(p => p != null && VisibleCell(CellOf(p.gameObject), id));
         }
 
+        private static bool IsScreenOpen(ImmigrantScreen screen)
+        {
+            return screen != null && (screen.IsActive() || (screen.gameObject != null && screen.gameObject.activeInHierarchy));
+        }
+
         private static ImmigrantScreen OpenPrintingScreen(Telepad pod)
         {
             var screen = ImmigrantScreen.instance;
-            return screen != null && screen.IsActive() && screen.Telepad == pod ? screen : null;
+            return IsScreenOpen(screen) && screen.Telepad == pod ? screen : null;
         }
 
         private static IList PrintingContainers(ImmigrantScreen screen)
@@ -59,7 +64,7 @@ namespace OniAiBridge.GameApi
 
         private static void TrackPrintingScreen()
         {
-            if (!ReferenceEquals(offerScreen, null) && (offerScreen == null || !offerScreen.IsActive()))
+            if (!ReferenceEquals(offerScreen, null) && !IsScreenOpen(offerScreen))
                 ResetPrintingOffers(null);
         }
 
@@ -175,7 +180,7 @@ namespace OniAiBridge.GameApi
             character.SelectDeliverable();
             if (!screen.IsSelected(character.Stats)) throw Unavailable("printing_not_ready");
             ProceedPrinting.Invoke(screen, null);
-            return new JObject { ["accepted"] = !screen.IsActive() || !Immigration.Instance.ImmigrantsAvailable,
+            return new JObject { ["accepted"] = !IsScreenOpen(screen) || !Immigration.Instance.ImmigrantsAvailable,
                 ["option_id"] = optionId };
         }
 
@@ -202,7 +207,7 @@ namespace OniAiBridge.GameApi
                 || screen.IsSelected(pkg.Info);
             if (!isSelected) throw Unavailable("printing_not_ready");
             ProceedPrinting.Invoke(screen, null);
-            return new JObject { ["accepted"] = !screen.IsActive() || !Immigration.Instance.ImmigrantsAvailable,
+            return new JObject { ["accepted"] = !IsScreenOpen(screen) || !Immigration.Instance.ImmigrantsAvailable,
                 ["option_id"] = optionId };
         }
 

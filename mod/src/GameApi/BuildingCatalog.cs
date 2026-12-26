@@ -124,12 +124,10 @@ namespace OniAiBridge.GameApi
                 materials.Add(new JObject { ["mass_kg"] = def.Mass[i], ["options"] = options });
             }
             result["materials"] = materials;
-            var generator = def.BuildingComplete == null ? null : def.BuildingComplete.GetComponent<Generator>();
-            // RUNTIME: prefab BaseWattageRating is readable before spawn; compare against the generator tooltip.
             result["power_w"] = new JObject
             {
                 ["consumes"] = def.EnergyConsumptionWhenActive,
-                ["generates"] = generator == null ? 0f : generator.BaseWattageRating
+                ["generates"] = def.GeneratorWattageRating
             };
             return result;
         }

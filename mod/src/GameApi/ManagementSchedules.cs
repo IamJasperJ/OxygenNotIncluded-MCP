@@ -45,8 +45,22 @@ namespace OniAiBridge.GameApi
             var schedule = ScheduleFor(index, expectedName);
             var schedulable = dupe.GetComponent<Schedulable>();
             if (schedulable == null) throw Unavailable("schedule_unavailable");
-            // RUNTIME: Assign moves the dupe from the prior schedule; verify against schedule UI.
-            schedule.Assign(schedulable);
+            // Schedule.Assign does not remove the duplicant from prior schedules; unassign all others first.
+            var manager = ScheduleManager.Instance;
+            if (manager != null)
+            {
+                foreach (var other in manager.GetSchedules())
+                {
+                    if (other != null && other != schedule && other.IsAssigned(schedulable))
+                    {
+                        other.Unassign(schedulable);
+                    }
+                }
+            }
+            if (!schedule.IsAssigned(schedulable))
+            {
+                schedule.Assign(schedulable);
+            }
             return new JObject { ["schedule_index"] = ScheduleManager.Instance.GetSchedules().IndexOf(schedulable.GetSchedule()),
                 ["duplicant_id"] = duplicantId };
         }
