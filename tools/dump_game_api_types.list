@@ -295,3 +295,17 @@ ComplexRecipe+RecipeElement
 SolidConduitFlow+ConduitContents
 CarePackageContainer+CarePackageInstanceData
 Klei.AI.Disease
+PlantablePlot
+SingleEntityReceptacle
+IActivationRangeTarget
+IThresholdSwitch
+ISingleSliderControl
+IUserControlledCapacity
+ValveBase
+Valve
+LogicSwitch
+MoveToLocationTool
+AlertStateManager+Instance
+UtilityNetworkLink
+ConduitBridge
+ISliderControl

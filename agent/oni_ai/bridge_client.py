@@ -276,6 +276,15 @@ class BridgeClient:
                 params[key] = value
         return await self.call("orders.build", params)
 
+    async def preview_many(
+        self, building: str, points: list[list[int]], *,
+        orientation: str = "Neutral", materials: list[str] | None = None,
+    ) -> JsonObject:
+        params: JsonObject = {"building": building, "points": points, "orientation": orientation}
+        if materials is not None:
+            params["materials"] = materials
+        return await self.call("orders.preview_many", params)
+
     async def cancel_orders(
         self, area: JsonObject, types: list[str] | None = None
     ) -> CancelOrdersResult:

@@ -65,9 +65,9 @@ def register_management_tools(
     async def list_duplicants(world_id: int | None = None, limit: int = 100, offset: int = 0) -> Any:
         return await session.run(lambda: session.client.management.list_duplicants(world_id, limit, offset))
 
-    @mcp.tool(annotations=read_only, description="读取复制人属性、特性、额外需求、技能点、可学习技能、工作组个人优先级和禁止食物。")
-    async def inspect_duplicant(duplicant_id: int) -> Any:
-        return await session.run(lambda: session.client.management.inspect_duplicant(duplicant_id))
+    @mcp.tool(annotations=read_only, description="读取复制人核心属性（默认过滤内部 Min/Max/Delta 衍生属性）、特性、额外需求、技能点、可学习技能、工作组个人优先级和禁止食物。")
+    async def inspect_duplicant(duplicant_id: int, include_internal_attributes: bool = False) -> Any:
+        return await session.run(lambda: session.client.management.inspect_duplicant(duplicant_id, include_internal_attributes))
 
     @mcp.tool(annotations=change_state, description="设置复制人工作组个人优先级 0..5，0 表示禁用。工作组ID先查 inspect_duplicant。")
     async def set_work_priority(duplicant_id: int, chore_group_id: str, priority: int) -> Any:
@@ -97,9 +97,9 @@ def register_management_tools(
     async def list_cleanup(world_id: int | None = None, limit: int = 100, offset: int = 0) -> Any:
         return await session.run(lambda: session.client.management.list_cleanup(world_id, limit, offset))
 
-    @mcp.tool(annotations=change_state, description="标记或取消清扫(sweep)/收获(harvest)，可指定1..9优先级。先查询 list_cleanup。")
-    async def set_cleanup(kind: str, instance_id: int, marked: bool, priority: int | None = None) -> Any:
-        return await session.run(lambda: session.client.management.set_cleanup(kind, instance_id, marked, priority), mutation=True)
+    @mcp.tool(annotations=change_state, description="标记或取消清扫(sweep)/收获(harvest)，可指定1..9优先级；harvest另可传 auto_harvest 修改植物成熟自动收获开关。")
+    async def set_cleanup(kind: str, instance_id: int, marked: bool, priority: int | None = None, auto_harvest: bool | None = None) -> Any:
+        return await session.run(lambda: session.client.management.set_cleanup(kind, instance_id, marked, priority, auto_harvest), mutation=True)
 
     @mcp.tool(annotations=change_state, description="按格下达拖地或取消标记，优先级1..9。返回实际标记数量和逐格跳过原因。")
     async def mop(area: dict[str, Any], marked: bool = True, priority: int = 5) -> Any:
@@ -182,3 +182,33 @@ def register_management_tools(
     @mcp.tool(annotations=change_state, description="确认领取当前打开打印舱界面的实际物资包候选。必须先读取 printing_status.care_packages 的 option_id。")
     async def choose_care_package(option_id: str) -> Any:
         return await session.run(lambda: session.client.management.choose_care_package(option_id), mutation=True)
+
+    @mcp.tool(annotations=change_state, description="给种植箱或农耕砖（PlantablePlot）指定种植的种子 prefab ID（传 null 取消请求或拔除植物），可选 auto_harvest 设置成熟自动收获。先查 inspect_building_instance.plantable。")
+    async def set_planting(instance_id: int, seed_id: str | None, auto_harvest: bool | None = None) -> Any:
+        return await session.run(lambda: session.client.management.set_planting(instance_id, seed_id, auto_harvest), mutation=True)
+
+    @mcp.tool(annotations=change_state, description=(
+        "通用配置设备的自动化阈值/范围/容量/阀门/开关/滑块。先查 inspect_building_instance.controls 确认支持的 kind 与数值范围："
+        "activation_range(activate/deactivate，如智能电池)、threshold(threshold/activate_above，如温压传感器)、"
+        "capacity(max_capacity，如储物箱容量上限)、valve(flow_kg_s，如气液调节阀)、switch(on，如信号开关)、slider(value，通用单滑块)。"
+    ))
+    async def set_building_control(
+        instance_id: int, kind: str,
+        activate: float | None = None, deactivate: float | None = None,
+        threshold: float | None = None, activate_above: bool | None = None,
+        max_capacity: float | None = None, flow_kg_s: float | None = None,
+        on: bool | None = None, value: float | None = None,
+    ) -> Any:
+        return await session.run(lambda: session.client.management.set_building_control(
+            instance_id, kind, activate=activate, deactivate=deactivate,
+            threshold=threshold, activate_above=activate_above,
+            max_capacity=max_capacity, flow_kg_s=flow_kg_s, on=on, value=value,
+        ), mutation=True)
+
+    @mcp.tool(annotations=change_state, description="强制命令指定复制人立即移动到已探索且当前可达的目标格 (x,y)，用于被困/窒息紧急自救。")
+    async def move_duplicant_to(duplicant_id: int, x: int, y: int) -> Any:
+        return await session.run(lambda: session.client.management.move_duplicant_to(duplicant_id, x, y), mutation=True)
+
+    @mcp.tool(annotations=change_state, description="将游戏画面镜头平滑定位到全局格子 (x,y)，可选 zoom(2..20) 调整视野大小，方便人类观战。")
+    async def focus_camera(x: int, y: int, zoom: float | None = None) -> Any:
+        return await session.run(lambda: session.client.management.focus_camera(x, y, zoom), mutation=True)

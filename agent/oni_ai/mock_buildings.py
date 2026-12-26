@@ -43,6 +43,11 @@ CATALOG = {
         Definition("ResearchCenter", "研究站", 2, 2, "OnFloor", "FlipH", consumes=60),
         Definition("MicrobeMusher", "食物压制器", 2, 3, "OnFloor", consumes=240),
         Definition("GasFilter", "气体过滤器", 3, 1, "Anywhere", consumes=120),
+        Definition("PlanterBox", "种植箱", 1, 1, "OnFloor"),
+        Definition("BatterySmart", "智能电池", 2, 2, "OnFloor"),
+        Definition("LogicTemperatureSensor", "温度传感器", 1, 1, "Anywhere"),
+        Definition("GasValve", "气体调节阀", 1, 2, "Anywhere"),
+        Definition("LogicSwitch", "信号开关", 1, 1, "Anywhere"),
         Definition("HydrogenGenerator", "氢气发电机", 4, 3, "OnFloor", available=False, generates=800),
         Definition("StorageTile", "储物砖", 1, 1, "Tile", "R360", available=False),
     )

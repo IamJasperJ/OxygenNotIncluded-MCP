@@ -51,6 +51,8 @@ MANAGEMENT_METHODS = (
     "buildings.set_recipe_queue",
     "buildings.set_storage_filter",
     "buildings.set_element_filter",
+    "buildings.set_planting",
+    "buildings.set_control",
     "research.list",
     "research.select",
     "research.cancel",
@@ -60,6 +62,7 @@ MANAGEMENT_METHODS = (
     "duplicants.set_work_priority",
     "duplicants.learn_skill",
     "duplicants.set_food_permission",
+    "duplicants.move_to",
     "rooms.list",
     "power.list",
     "power.circuits",
@@ -78,6 +81,7 @@ MANAGEMENT_METHODS = (
     "printing.choose_duplicant",
     "printing.choose_care_package",
     "printing.reject",
+    "camera.focus",
 )
 METHODS = (
     "bridge.hello",
@@ -95,6 +99,7 @@ METHODS = (
     "orders.list",
     "orders.deconstruct",
     "orders.build",
+    "orders.preview_many",
     "db.list_buildings",
     "db.get_building",
 ) + MANAGEMENT_METHODS

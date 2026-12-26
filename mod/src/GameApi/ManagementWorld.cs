@@ -328,6 +328,8 @@ namespace OniAiBridge.GameApi
             row["recipes"] = fabricator == null ? JValue.CreateNull() : (JToken)RecipeList(fabricator);
             row["storage_filter"] = StorageFilterInfo(treeFilter);
             row["element_filter"] = ElementFilterInfo(elementFilter);
+            row["plantable"] = PlantableInfo(building);
+            row["controls"] = ControlsInfo(building);
             return row;
         }
 

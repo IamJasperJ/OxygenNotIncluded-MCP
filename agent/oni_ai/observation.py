@@ -16,8 +16,8 @@ async def observe(
         raise ValueError("宽高必须为正整数，面积最多 4096 格")
     if (x is None) != (y is None) or any(type(value) is not int for value in (x, y) if value is not None):
         raise ValueError("x、y 必须同时提供整数，或同时省略")
-    if overlay not in ("base", "oxygen", "temperature"):
-        raise ValueError("overlay 必须为 base、oxygen 或 temperature")
+    if overlay not in ("base", "oxygen", "temperature", "disease", "radiation"):
+        raise ValueError("overlay 必须为 base、oxygen、temperature、disease 或 radiation")
     if type(order_limit) is not int or not 1 <= order_limit <= 1000:
         raise ValueError("order_limit 必须为 1 到 1000 的整数")
     summary = await client.get_summary()
@@ -137,9 +137,57 @@ async def find_build_locations(
     rejected: list[JsonObject] = []
     checked = 0
     batch = False
-    if client.hello is not None and "db.get_building" in client.hello["capabilities"]:
+    capabilities = client.hello["capabilities"] if client.hello else []
+    detail = None
+    if "db.get_building" in capabilities:
         detail = await client.get_building(building)
         batch = detail["w"] == detail["h"] == 1
+    if "orders.preview_many" in capabilities and detail is not None:
+        bw, bh = detail["w"], detail["h"]
+        if orientation in ("R90", "R270"):
+            bw, bh = bh, bw
+        world_w, world_h = summary["world"]["width"], summary["world"]["height"]
+        in_bounds = [(x, y) for x, y in cells if x + bw <= world_w and y + bh <= world_h]
+        if in_bounds:
+            batch_res = await client.preview_many(
+                building, [list(pt) for pt in in_bounds],
+                orientation=orientation, materials=materials,
+            )
+            mats = batch_res["materials"]
+            preview_map: dict[tuple[int, int], JsonObject] = {}
+            for row in batch_res["results"]:
+                placed = row["placed"]
+                skipped_list: list[JsonObject] = []
+                reasons_map: dict[str, int] = {}
+                if not placed:
+                    reason = row["reason"]
+                    reasons_map[reason] = 1
+                    item: JsonObject = {"x": row["x"], "y": row["y"], "reason": reason}
+                    if "detail" in row:
+                        item["detail"] = row["detail"]
+                    skipped_list.append(item)
+                preview_map[(row["x"], row["y"])] = {
+                    "placed": placed, "dry_run": True, "materials": mats,
+                    "footprint": row["footprint"],
+                    "skipped_total": 0 if placed else 1,
+                    "reasons": reasons_map, "skipped": skipped_list,
+                }
+            for x, y in cells:
+                checked += 1
+                if (x, y) not in preview_map:
+                    rejected.append({
+                        "x": x, "y": y,
+                        "error": {"code": OUT_OF_BOUNDS, "message": "坐标或区域越界", "data": None},
+                    })
+                    continue
+                res = preview_map[(x, y)]
+                if res["placed"]:
+                    candidates.append({"x": x, "y": y, "result": res})
+                else:
+                    rejected.append({"x": x, "y": y, "result": res})
+                if len(candidates) >= limit:
+                    break
+            batch = True
     while checked < len(cells) and len(candidates) < limit:
         if batch:
             # The maximum possible successes in a batch cannot exceed the remaining result limit.
@@ -180,5 +228,5 @@ async def find_build_locations(
         "candidates": candidates, "rejected": rejected, "checked": checked,
         "remaining": len(cells) - checked,
         "batched": batch,
-        "note": "每个位置独立 dry_run；1×1 建筑使用批量预检并按格拆分结果。候选可能互相重叠，正式建造时游戏会重新校验。材料不足仍可能允许放置。",
+        "note": "每个位置独立 dry_run；支持 orders.preview_many 时单次批量预检全部坐标，旧版 mod 对 1×1 建筑回退为分批预检。候选可能互相重叠，正式建造时游戏会重新校验。材料不足仍可能允许放置。",
     }

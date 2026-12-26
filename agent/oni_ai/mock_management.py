@@ -88,6 +88,9 @@ class ManagementModel:
         self.recipe_queues: dict[int, dict[str, int]] = {}
         self.storage_filters: dict[int, set[str]] = {}
         self.element_filters: dict[int, str | None] = {}
+        self.planting_state: dict[int, JsonObject] = {}
+        self.building_controls: dict[int, JsonObject] = {}
+        self.camera_state: JsonObject = {"x": 32, "y": 22, "orthographic_size": 10.0}
         self.conduit_contents: dict[tuple[str, int, int], JsonObject] = {}
         self.logic_signals: dict[tuple[int, int], int] = {}
         self.assignments: dict[int, int] = {}
@@ -119,7 +122,7 @@ class ManagementModel:
             3001: dict(instance_id=3001, id="SandStone", name="砂岩", x=25, y=23,
                        kind="sweep", marked=False, priority=5, available=True),
             3002: dict(instance_id=3002, id="BasicPlant", name="植物", x=27, y=23,
-                       kind="harvest", marked=False, priority=5, available=True),
+                       kind="harvest", marked=False, priority=5, available=True, auto_harvest=True),
         }
         self.mop_orders: dict[tuple[int, int], int] = {}
         self.mopped_cells: set[tuple[int, int]] = set()
@@ -145,12 +148,15 @@ class ManagementModel:
             "buildings.set_recipe_queue": self.set_recipe_queue,
             "buildings.set_storage_filter": self.set_storage_filter,
             "buildings.set_element_filter": self.set_element_filter,
+            "buildings.set_planting": self.set_planting,
+            "buildings.set_control": self.set_building_control,
             "research.list": self.research_list, "research.select": self.select_research,
             "research.cancel": self.cancel_research,
             "duplicants.list": self.duplicants, "duplicants.inspect": self.inspect_duplicant,
             "duplicants.reachability": self.duplicant_reachability,
             "duplicants.set_work_priority": self.set_work_priority, "duplicants.learn_skill": self.learn_skill,
             "duplicants.set_food_permission": self.set_food_permission,
+            "duplicants.move_to": self.move_duplicant_to,
             "rooms.list": self.rooms, "power.list": self.power, "power.circuits": self.power_circuits,
             "utilities.inspect": self.utilities,
             "utilities.build_path": self.build_utility_path,
@@ -160,6 +166,7 @@ class ManagementModel:
             "printing.status": self.printing_status,
             "printing.open": self.printing_open_request, "printing.choose_duplicant": self.choose_duplicant,
             "printing.choose_care_package": self.choose_care_package, "printing.reject": self.reject_printing,
+            "camera.focus": self.camera_focus,
         }
 
     def reset_event_baseline(self) -> None:
@@ -323,6 +330,46 @@ class ManagementModel:
             ),
         ]
 
+    def _plantable_info(self, s: Structure, id: int) -> JsonObject | None:
+        if s.building != "PlanterBox":
+            return None
+        state = self.planting_state.setdefault(
+            id, {"occupant_id": None, "auto_harvest": None, "requested_seed_id": None},
+        )
+        return {
+            **deepcopy(state),
+            "available_seeds": [
+                {"id": "BasicSingleHarvestPlantSeed", "name": "米虱木种子", "plant_id": "BasicSingleHarvestPlant", "available_units": 5.0},
+            ],
+        }
+
+    def _controls_info(self, s: Structure, id: int) -> JsonObject | None:
+        state = self.building_controls.setdefault(id, {})
+        obj: JsonObject = {}
+        if s.building == "BatterySmart":
+            obj["activation_range"] = state.setdefault(
+                "activation_range",
+                {"activate": 20.0, "deactivate": 80.0, "min": 0.0, "max": 100.0, "whole_numbers": True},
+            )
+        if s.building == "LogicTemperatureSensor":
+            obj["threshold"] = state.setdefault(
+                "threshold",
+                {"threshold": 25.0, "activate_above": True, "current_value": 24.0, "min": -273.15, "max": 999.0, "units": "°C"},
+            )
+        if s.building == "StorageLocker":
+            obj["capacity"] = state.setdefault(
+                "capacity",
+                {"max_capacity": 20000.0, "stored": 0.0, "min": 0.0, "max": 20000.0, "units": "kg", "whole_values": False},
+            )
+        if s.building == "GasValve":
+            obj["valve"] = state.setdefault(
+                "valve",
+                {"desired_flow_kg_s": 1.0, "max_flow_kg_s": 1.0},
+            )
+        if s.building == "LogicSwitch":
+            obj["switch_on"] = state.setdefault("switch_on", False)
+        return deepcopy(obj) if obj else None
+
     def inspect_building(self, p: JsonObject) -> JsonObject:
         s = self.building_for(integer(p, "instance_id"))
         id = self.building_ids[s]
@@ -346,6 +393,8 @@ class ManagementModel:
             "operational": enabled if toggleable else None,
             "recipes": self._fabricator_recipes(s, id),
             "storage_filter": storage_filter, "element_filter": element_filter,
+            "plantable": self._plantable_info(s, id),
+            "controls": self._controls_info(s, id),
         }
 
     def set_building_enabled(self, p: JsonObject) -> JsonObject:
@@ -392,6 +441,89 @@ class ManagementModel:
             unknown("tag", tag)
         self.element_filters[id] = tag
         return {"instance_id": id, "selected_tag": tag}
+
+    def set_planting(self, p: JsonObject) -> JsonObject:
+        id = integer(p, "instance_id")
+        if "seed_id" not in p:
+            invalid("seed_id")
+        seed_id = None if p["seed_id"] is None else string(p, "seed_id")
+        auto_harvest = boolean(p, "auto_harvest") if "auto_harvest" in p else None
+        s = self.building_for(id)
+        info = self._plantable_info(s, id)
+        if info is None:
+            unavailable("not_plantable")
+        state = self.planting_state[id]
+        if seed_id is None:
+            state["requested_seed_id"] = None
+            state["occupant_id"] = None
+            state["auto_harvest"] = None
+        else:
+            valid_seeds = {item["id"]: item["plant_id"] for item in info["available_seeds"]}
+            if seed_id not in valid_seeds:
+                unknown("seed_id", seed_id)
+            state["requested_seed_id"] = seed_id
+            if state["occupant_id"] is not None and state["occupant_id"] != valid_seeds[seed_id]:
+                state["occupant_id"] = None
+        if auto_harvest is not None and state["occupant_id"] is not None:
+            state["auto_harvest"] = auto_harvest
+        return {
+            "instance_id": id,
+            "occupant_id": state["occupant_id"],
+            "requested_seed_id": state["requested_seed_id"],
+            "auto_harvest": state["auto_harvest"],
+        }
+
+    @staticmethod
+    def _num_field(p: JsonObject, field: str, lo: float, hi: float) -> float:
+        val = p.get(field)
+        if type(val) not in (int, float) or val != val or not (lo - 1e-4 <= float(val) <= hi + 1e-4):
+            invalid(field)
+        return max(lo, min(hi, float(val)))
+
+    def set_building_control(self, p: JsonObject) -> JsonObject:
+        id, kind = integer(p, "instance_id"), string(p, "kind")
+        if kind not in ("activation_range", "threshold", "capacity", "valve", "switch", "slider"):
+            invalid("kind")
+        s = self.building_for(id)
+        controls = self._controls_info(s, id) or {}
+        state = self.building_controls[id]
+        if kind == "activation_range":
+            if "activation_range" not in controls:
+                unavailable("control_unavailable")
+            if "activate" not in p and "deactivate" not in p:
+                invalid("activate")
+            cfg = state["activation_range"]
+            if "activate" in p:
+                cfg["activate"] = self._num_field(p, "activate", cfg["min"], cfg["max"])
+            if "deactivate" in p:
+                cfg["deactivate"] = self._num_field(p, "deactivate", cfg["min"], cfg["max"])
+        elif kind == "threshold":
+            if "threshold" not in controls:
+                unavailable("control_unavailable")
+            if "threshold" not in p and "activate_above" not in p:
+                invalid("threshold")
+            cfg = state["threshold"]
+            if "threshold" in p:
+                cfg["threshold"] = self._num_field(p, "threshold", cfg["min"], cfg["max"])
+            if "activate_above" in p:
+                cfg["activate_above"] = boolean(p, "activate_above")
+        elif kind == "capacity":
+            if "capacity" not in controls:
+                unavailable("control_unavailable")
+            cfg = state["capacity"]
+            cfg["max_capacity"] = self._num_field(p, "max_capacity", cfg["min"], cfg["max"])
+        elif kind == "valve":
+            if "valve" not in controls:
+                unavailable("control_unavailable")
+            cfg = state["valve"]
+            cfg["desired_flow_kg_s"] = self._num_field(p, "flow_kg_s", 0.0, cfg["max_flow_kg_s"])
+        elif kind == "switch":
+            if "switch_on" not in controls:
+                unavailable("control_unavailable")
+            state["switch_on"] = boolean(p, "on")
+        else:
+            unavailable("control_unavailable")
+        return {"instance_id": id, "kind": kind, "controls": self._controls_info(s, id)}
 
     def set_building_priority(self, p: JsonObject) -> JsonObject:
         id, priority = integer(p, "instance_id"), integer(p, "priority", None, 1, 9)
@@ -493,9 +625,13 @@ class ManagementModel:
 
     def inspect_duplicant(self, p: JsonObject) -> JsonObject:
         id = integer(p, "duplicant_id")
+        include_internal = boolean(p, "include_internal_attributes", False)
         dupe = self.duplicant_for(id)
+        attrs = [{"id": "Construction", "name": "建造", "value": 3.0}]
+        if include_internal:
+            attrs.append({"id": "CaloriesMax", "name": "最大卡路里", "value": 4000000.0})
         return {**self.dupe_row(dupe), "model": "Minion", "traits": [{"id": "QuickLearner", "name": "快速学习"}],
-                "attributes": [{"id": "Construction", "name": "建造", "value": 3.0}],
+                "attributes": attrs,
                 "needs": {"bladder_pct": 30.0, "stamina_pct": 90.0, "immune_pct": 100.0, "radiation_pct": 0.0},
                 "body": {"temperature_c": 37.0, "disease_idx": 255, "disease_count": 0},
                 "available_skill_points": self.skill_points.get(id, 2),
@@ -549,6 +685,49 @@ class ManagementModel:
         if allowed: forbidden.discard(food)
         else: forbidden.add(food)
         return {"duplicant_id": id, "food_id": food, "allowed": allowed}
+
+    def move_duplicant_to(self, p: JsonObject) -> JsonObject:
+        id, x, y = integer(p, "duplicant_id"), integer(p, "x"), integer(p, "y")
+        if not (0 <= x < self.game.width and 0 <= y < self.game.height):
+            raise BridgeError(OUT_OF_BOUNDS, "坐标或区域越界")
+        dupe = self.duplicant_for(id)
+        world = self.world_of(dupe["x"], dupe["y"])
+        reachable = (
+            self.visible(x, y)
+            and world is not None
+            and self.world_of(x, y) == world
+            and self.game._is_non_solid_explored(x, y)
+            and (x, y) not in self.game.unreachable_cells
+        )
+        if not reachable:
+            unavailable("unreachable")
+        dupe["x"], dupe["y"] = x, y
+        dupe["current_chore"] = "MoveTo"
+        return {"duplicant_id": id, "x": x, "y": y}
+
+    def camera_focus(self, p: JsonObject) -> JsonObject:
+        x, y = integer(p, "x"), integer(p, "y")
+        zoom = None
+        if "zoom" in p:
+            raw = p["zoom"]
+            if type(raw) not in (int, float) or raw != raw or not (2.0 <= float(raw) <= 20.0):
+                invalid("zoom")
+            zoom = float(raw)
+        if not (0 <= x < self.game.width and 0 <= y < self.game.height):
+            raise BridgeError(OUT_OF_BOUNDS, "坐标或区域越界")
+        target_world = self.world_of(x, y)
+        if target_world is None:
+            unavailable("camera_unavailable")
+        if target_world != self.game.active_world["id"]:
+            self.world_select({"world_id": target_world})
+        if zoom is not None:
+            self.camera_state["orthographic_size"] = zoom
+        self.camera_state["x"], self.camera_state["y"] = x, y
+        return {
+            "x": x, "y": y,
+            "world_id": self.game.active_world["id"],
+            "orthographic_size": self.camera_state["orthographic_size"],
+        }
 
     def rooms(self, p: JsonObject) -> JsonObject:
         id, paging = optional_int(p, "world_id"), page(p)
@@ -722,6 +901,11 @@ class ManagementModel:
         if kind not in ("sweep", "harvest"): invalid("kind")
         id, marked = integer(p, "instance_id"), boolean(p, "marked")
         priority = integer(p, "priority", None, 1, 9) if "priority" in p else None
+        auto_harvest = None
+        if "auto_harvest" in p:
+            if kind != "harvest":
+                invalid("auto_harvest")
+            auto_harvest = boolean(p, "auto_harvest")
         row = self.cleanup.get(id)
         if row is None or row["kind"] != kind or not self.visible(row["x"], row["y"]): unknown("instance_id", id)
         if priority is not None and row["priority"] is None: unavailable("no_priority")
@@ -729,6 +913,7 @@ class ManagementModel:
         row["marked"] = marked
         if not marked: self._cleanup_progress.pop(id, None)
         if priority is not None: row["priority"] = priority
+        if auto_harvest is not None: row["auto_harvest"] = auto_harvest
         return deepcopy(row)
 
     def mop(self, p: JsonObject) -> JsonObject:

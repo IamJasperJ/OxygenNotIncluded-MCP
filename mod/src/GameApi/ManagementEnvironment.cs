@@ -122,12 +122,12 @@ namespace OniAiBridge.GameApi
                     var batteries = cm.GetBatteriesOnCircuit(cid);
                     circuits.Add(new JObject {
                         ["circuit_id"] = (int)cid,
-                        ["watts_used"] = used,
+                        ["watts_used"] = used < 0f ? JValue.CreateNull() : new JValue(used),
                         ["watts_needed_when_active"] = needed,
                         ["watts_generated"] = generated,
                         ["potential_watts_generated"] = potential,
                         ["max_safe_w"] = maxSafe,
-                        ["overloaded"] = maxSafe > 0 && used > maxSafe,
+                        ["overloaded"] = used >= 0f && maxSafe > 0f && used > maxSafe,
                         ["joules_available"] = cm.GetJoulesAvailableOnCircuit(cid),
                         ["battery_min_pct"] = hasBatt ? new JValue(cm.GetMinBatteryPercentFullOnCircuit(cid) * 100.0) : JValue.CreateNull(),
                         ["wire_count"] = pair.Value,

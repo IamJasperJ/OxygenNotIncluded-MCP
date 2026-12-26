@@ -35,7 +35,7 @@ async def test_mcp_stdio_end_to_end():
                 "list_buildings", "get_building", "build", "deconstruct",
                 "observe", "inspect_area", "find_build_locations", "get_capabilities",
                 "scan_map", "observe_changes", "preview_builds", "execute_plan", "summarize_orders",
-                "list_worlds", "select_world", "read_snapshot", "inspect_many", "list_resources", "list_building_instances", "inspect_building_instance", "set_building_priority", "assign_building", "set_building_enabled", "set_recipe_queue", "set_storage_filter", "set_element_filter", "list_research", "select_research", "cancel_research", "list_duplicants", "inspect_duplicant", "set_work_priority", "learn_skill", "set_food_permission", "list_rooms", "list_power", "list_power_circuits", "inspect_utilities", "list_cleanup", "set_cleanup", "mop", "list_schedules", "assign_schedule", "duplicate_schedule", "set_schedule_blocks", "printing_status", "choose_duplicant", "choose_care_package", "reject_printing", "set_storage_policy", "inspect_mop", "open_printing", "build_utility_path", "duplicant_reachability"
+                "list_worlds", "select_world", "read_snapshot", "inspect_many", "list_resources", "list_building_instances", "inspect_building_instance", "set_building_priority", "assign_building", "set_building_enabled", "set_recipe_queue", "set_storage_filter", "set_element_filter", "set_planting", "set_building_control", "list_research", "select_research", "cancel_research", "list_duplicants", "inspect_duplicant", "set_work_priority", "learn_skill", "set_food_permission", "move_duplicant_to", "list_rooms", "list_power", "list_power_circuits", "inspect_utilities", "list_cleanup", "set_cleanup", "mop", "list_schedules", "assign_schedule", "duplicate_schedule", "set_schedule_blocks", "printing_status", "choose_duplicant", "choose_care_package", "reject_printing", "focus_camera", "set_storage_policy", "inspect_mop", "open_printing", "build_utility_path", "duplicant_reachability"
             }
             assert "模拟殖民地" in text(await client.call_tool("get_summary"))
             assert "true" in text(await client.call_tool("pause"))
@@ -227,7 +227,7 @@ async def test_mcp_management_tools_end_to_end():
         async def call(name, args=None):
             return json.loads(text(await client.call_tool(name, args or {})))
 
-        assert (await call("get_capabilities"))["bridge"]["server_version"] == "0.3.0"
+        assert (await call("get_capabilities"))["bridge"]["server_version"] == "0.4.0"
         assert (await call("list_worlds"))["active_world_id"] == 0
         stock = await call("list_resources", {"tags": ["SandStone"]})
         assert stock["items"][0]["total_kg"] > 0

@@ -79,8 +79,10 @@ class ManagementClient:
             params["world_id"] = world_id
         return await self._client.call("duplicants.list", params)
 
-    async def inspect_duplicant(self, duplicant_id: int) -> DuplicantDetails:
+    async def inspect_duplicant(self, duplicant_id: int, include_internal_attributes: bool = False) -> DuplicantDetails:
         params: JsonObject = {"duplicant_id": duplicant_id}
+        if include_internal_attributes:
+            params["include_internal_attributes"] = True
         return await self._client.call("duplicants.inspect", params)
 
     async def set_work_priority(self, duplicant_id: int, chore_group_id: str, priority: int) -> JsonObject:
@@ -117,10 +119,15 @@ class ManagementClient:
             params["world_id"] = world_id
         return await self._client.call("cleanup.list", params)
 
-    async def set_cleanup(self, kind: str, instance_id: int, marked: bool, priority: int | None = None) -> CleanupItem:
+    async def set_cleanup(
+        self, kind: str, instance_id: int, marked: bool,
+        priority: int | None = None, auto_harvest: bool | None = None,
+    ) -> CleanupItem:
         params: JsonObject = {"kind": kind, "instance_id": instance_id, "marked": marked}
         if priority is not None:
             params["priority"] = priority
+        if auto_harvest is not None:
+            params["auto_harvest"] = auto_harvest
         return await self._client.call("cleanup.set", params)
 
     async def mop(self, area: dict[str, Any], marked: bool = True, priority: int = 5) -> BatchOrderResult:
@@ -199,3 +206,27 @@ class ManagementClient:
 
     async def choose_care_package(self, option_id: str) -> JsonObject:
         return await self._client.call("printing.choose_care_package", {"option_id": option_id})
+
+    async def set_planting(
+        self, instance_id: int, seed_id: str | None, auto_harvest: bool | None = None,
+    ) -> JsonObject:
+        params: JsonObject = {"instance_id": instance_id, "seed_id": seed_id}
+        if auto_harvest is not None:
+            params["auto_harvest"] = auto_harvest
+        return await self._client.call("buildings.set_planting", params)
+
+    async def set_building_control(self, instance_id: int, kind: str, **controls: Any) -> JsonObject:
+        params: JsonObject = {"instance_id": instance_id, "kind": kind}
+        for key, val in controls.items():
+            if val is not None:
+                params[key] = val
+        return await self._client.call("buildings.set_control", params)
+
+    async def move_duplicant_to(self, duplicant_id: int, x: int, y: int) -> JsonObject:
+        return await self._client.call("duplicants.move_to", {"duplicant_id": duplicant_id, "x": x, "y": y})
+
+    async def focus_camera(self, x: int, y: int, zoom: float | None = None) -> JsonObject:
+        params: JsonObject = {"x": x, "y": y}
+        if zoom is not None:
+            params["zoom"] = zoom
+        return await self._client.call("camera.focus", params)

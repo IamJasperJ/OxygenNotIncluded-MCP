@@ -61,7 +61,7 @@
 {
   "protocol": 0,
   "server": "oni-ai-bridge",
-  "server_version": "0.3.0",
+  "server_version": "0.4.0",
   "game_build": 652372,
   "in_game": true,
   "capabilities": ["game.get_summary", "time.pause", "..."],
@@ -412,6 +412,13 @@
   - 跳过原因：`unexplored`（占地里有未探索的格子）；`invalid_location`（游戏判定此处不能放，
     `skipped` 的该条里附 `detail`，是游戏给出的原因，纯文本）。
 
+#### `orders.preview_many`
+
+在同一次主线程调度内，批量预检同一个建筑在最多 64 个不同候选左下角坐标的可放置性（用于高速选址，消除逐点跨帧往返）。
+
+- 参数：`{ "building": string, "points": [[x, y], ...], "orientation"?: string, "materials"?: [string] }`。`points` 去重后 1..64 个；越界回 `-32001`，超过 64 个回 `-32002`；建筑、朝向与材料校验同 `orders.build`（管线类回 `-32005`，未解锁回 `-32006`）。
+- 结果：`{ "building": string, "orientation": string, "materials": [string], "results": [ { "x": int, "y": int, "placed": 0 | 1, "footprint": { "x": int, "y": int, "w": int, "h": int }, "reason"?: "unexplored" | "invalid_location", "detail"?: string } ] }`，顺序与输入去重顺序一致。
+
 ### 4.14 `orders.list`
 
 `active_world` 里当前的待办指令，用来看进展和卡在哪。
@@ -462,7 +469,7 @@
 
 - resources.list({world_id?,query?,tags?:[string],limit?,offset?}) → 分页结果并带 world_id、inventory_ready、food_calories_kcal。items 为 {id,name,total_kg,accessible_kg}。只列已发现或已有可达库存的材料；tags 若给出则筛选对应 ID。库存未就绪时两个质量字段为 null。食物热量为目标星体中可食用食物总量。
 - buildings.list({world_id?,query?,limit?,offset?}) → 分页结果并带 world_id。只列已建成且至少一格已探索的建筑。每项 {instance_id,id,name,x,y,w,h,priority,status,can_assign,power_consumption_w}；priority 无组件为 null，status 为 UI 状态文字，功耗是定义额定值。
-- buildings.inspect({instance_id}) → 同上并带 world_id、storages、assigned_duplicant_id、enabled、waiting_for_disable、operational、recipes、storage_filter、element_filter。storages 为 [{index,capacity_kg,mass_kg,filter_tags,only_fetch_marked,can_set_only_fetch_marked,items:[{id,mass_kg}]}]，index 为当前建筑内存储组件下标，filter_tags 是组件声明的存储类别，同一存储内按物品 prefab ID 汇总 PrimaryElement 质量；没有组件则空数组。assigned_duplicant_id 未分配或无法与活复制人匹配为 null。enabled 与 waiting_for_disable 来自 BuildingEnabledButton（无此组件为 null）；operational 来自 Operational.IsOperational（无此组件为 null）。recipes 在存在 ComplexFabricator 时为 [{id,name,queue_count,unlocked,time_s,ingredients:[{id,amount}],results:[{id,amount}]}]，queue_count 为 -1 表示无限队列（ComplexFabricator.QUEUE_INFINITE），无此组件为 null。storage_filter 在存在 TreeFilterable 时为 {accepted_tags:[id]}，否则 null。element_filter 在存在 Filterable 时为 {selected_tag:id|null,options:[id]}，否则 null。
+- buildings.inspect({instance_id}) → 同上并带 world_id、storages、assigned_duplicant_id、enabled、waiting_for_disable、operational、recipes、storage_filter、element_filter、plantable、controls。storages 为 [{index,capacity_kg,mass_kg,filter_tags,only_fetch_marked,can_set_only_fetch_marked,items:[{id,mass_kg}]}]，index 为当前建筑内存储组件下标，filter_tags 是组件声明的存储类别，同一存储内按物品 prefab ID 汇总 PrimaryElement 质量；没有组件则空数组。assigned_duplicant_id 未分配或无法与活复制人匹配为 null。enabled 与 waiting_for_disable 来自 BuildingEnabledButton（无此组件为 null）；operational 来自 Operational.IsOperational（无此组件为 null）。recipes 在存在 ComplexFabricator 时为 [{id,name,queue_count,unlocked,time_s,ingredients:[{id,amount}],results:[{id,amount}]}]，queue_count 为 -1 表示无限队列（ComplexFabricator.QUEUE_INFINITE），无此组件为 null。storage_filter 在存在 TreeFilterable 时为 {accepted_tags:[id]}，否则 null。element_filter 在存在 Filterable 时为 {selected_tag:id|null,options:[id]}，否则 null。plantable 在存在 PlantablePlot 时为 {occupant_id:id|null,auto_harvest:bool|null,requested_seed_id:id|null,available_seeds:[{id,name,plant_id,available_units}]}，否则 null。controls 在存在自动化阈值/滑块/容量/阀门/开关组件时为包含对应子项的对象（activation_range、threshold、capacity、valve、switch_on、slider），否则 null。
 - buildings.set_priority({instance_id,priority}) → {instance_id,priority}。1..9，设置已建成建筑的日常主优先级；不存在 Prioritizable 回 -32008 reason=no_priority。
 - buildings.set_storage_policy({instance_id,storage_index,only_fetch_marked}) → {instance_id,storage_index,only_fetch_marked}。只修改支持此设置的储存组件是否仅收取清扫标记物品；组件下标不存在回 -32007，不支持回 -32008 reason=storage_policy_unavailable。
 - buildings.assign({instance_id,duplicant_id:int|null}) → {instance_id,assigned_duplicant_id}。null 解除分配；使用游戏 CanAssignTo 和 Assign/Unassign，设备不可分配或复制人不符合条件回 -32008 reason=cannot_assign。
@@ -470,6 +477,8 @@
 - buildings.set_recipe_queue({instance_id,recipe_id,count}) → {instance_id,recipe_id,queue_count}。通过 ComplexFabricator.SetRecipeQueueCount 设置配方队列数；count 为 0..MAX_QUEUE_SIZE 或 -1（无限），非法回 -32602 field=count；无 ComplexFabricator 回 -32008 reason=no_recipes，未知配方回 -32007 field=recipe_id，未解锁回 -32008 reason=recipe_locked。
 - buildings.set_storage_filter({instance_id,tags:[id]}) → {instance_id,accepted_tags:[id]}。通过 TreeFilterable.UpdateFilters 设置存储箱等设备的允许物品 Tag 集合；无 TreeFilterable 回 -32008 reason=no_filter。
 - buildings.set_element_filter({instance_id,tag:id}) → {instance_id,selected_tag:id}。通过 Filterable.SelectedTag 设置气体/液体/固体过滤器的目标 Tag；无 Filterable 回 -32008 reason=no_filter，tag 不在该过滤器可选集合内回 -32007 field=tag。
+- buildings.set_planting({instance_id,seed_id:string|null,auto_harvest?:bool}) → {instance_id,occupant_id,requested_seed_id,auto_harvest}。针对种植箱/农耕砖（PlantablePlot）：seed_id 为种子 prefab ID 时校验与该种植位方向/标签兼容后调用 CreateOrder 下达种植请求（已有不同植物时先 OrderRemoveOccupant）；seed_id 为 null 时取消待种请求或拔除现有植物；若给出 auto_harvest 且当前存在已种植物则同步设置成熟自动收获。无 PlantablePlot 回 -32008 reason=not_plantable，不兼容或未知种子回 -32007 field=seed_id。
+- buildings.set_control({instance_id,kind,activate?,deactivate?,threshold?,activate_above?,max_capacity?,flow_kg_s?,on?,value?}) → {instance_id,kind,controls}。通用配置自动化/阈值/容量/阀门/开关/滑块：kind 取 activation_range | threshold | capacity | valve | switch | slider，数值超出组件允许的 [min,max] 回 -32602，建筑缺少对应控制组件回 -32008 reason=control_unavailable。
 
 #### 4.18 研究
 
@@ -480,25 +489,26 @@
 #### 4.19 复制人
 
 - duplicants.list({world_id?,limit?,offset?}) → 分页结果并带 world_id。省略 world_id 时列全殖民地活复制人（world_id=null）；每项为摘要 duplicants 结构加 world_id（未知为 null）。
-- duplicants.inspect({duplicant_id}) → 同上并带 model、traits:[{id,name}], attributes:[{id,name,value}], needs:{bladder_pct,stamina_pct,immune_pct,radiation_pct}, body:{temperature_c,disease_idx,disease_count}|null, available_skill_points:int|null, skills:[{id,name,description,tier,prerequisites,mastered,learnable}], work_priorities:[{id,name,priority,disabled}], forbidden_foods:[id]。needs 中不适用为 null；attributes 为游戏当前总属性值；技能只列未弃用且 DLC 兼容项。
+- duplicants.inspect({duplicant_id,include_internal_attributes?:false}) → 同上并带 model、traits:[{id,name}], attributes:[{id,name,value}], needs:{bladder_pct,stamina_pct,immune_pct,radiation_pct}, body:{temperature_c,disease_idx,disease_count}|null, available_skill_points:int|null, skills:[{id,name,description,tier,prerequisites,mastered,learnable}], work_priorities:[{id,name,priority,disabled}], forbidden_foods:[id]。needs 中不适用为 null；attributes 为游戏当前总属性值（默认过滤 *Min/*Max/*Delta 等内部状态机边界属性，include_internal_attributes=true 返回全部）；技能只列未弃用且 DLC 兼容项。
 - duplicants.reachability({duplicant_id,area}) → {duplicant_id,cells:[{x,y,explored,reachable,navigation_cost}],count}。area 最多128格。用该复制人的游戏 Navigator 查询当前能否到达及游戏路径代价（原始游戏代价，非秒）；不可达为 false 且 cost=null，未探索格只返回坐标与 explored=false。没有 Navigator 回 -32008 reason=no_navigator。
 - duplicants.set_work_priority({duplicant_id,chore_group_id,priority}) → {duplicant_id,chore_group_id,priority}。个人优先级 0..5；禁用工作组不能设为非零，回 -32008 reason=work_disabled。
 - duplicants.learn_skill({duplicant_id,skill_id}) → {duplicant_id,skill_id,mastered,available_skill_points}。必须满足游戏的技能学习判定；不满足回 -32008 reason=skill_unavailable；已经掌握时返回现状。
 - duplicants.set_food_permission({duplicant_id,food_id,allowed}) → {duplicant_id,food_id,allowed}。food_id 为真实食物 prefab ID；复制人没有 ConsumableConsumer 时回 -32008 reason=no_food_rules。
+- duplicants.move_to({duplicant_id,x,y}) → {duplicant_id,x,y}。下达游戏强制移动指令（MoveToLocationMonitor）；目标格必须已探索且复制人当前可达，否则回 -32008 reason=unreachable（缺少移动状态机回 reason=move_unavailable）。
 
 #### 4.20 房间、电力与管线观测
 
 - rooms.list({world_id?,limit?,offset?}) → 分页结果并带 world_id。items 为 {room_type,name,x,y,w,h,explored_cells,partial,building_ids:[instance_id],environment:{breathable_pct,avg_temperature_c,liquid_cells,gas_mass_kg}}。范围与数量只根据已探索房间格；partial 表示仍有未探索格；只返回可见建筑实例；按 y/x/room_type 排序。environment 只统计可见非固体格，breathable_pct 与 M0 氧气比例规则一致，avg_temperature_c 为格子平均摄氏度；没有非固体格时两个比率/平均值为 null。
 - power.list({world_id?,limit?,offset?}) → 分页结果并带 world_id。items 为 {instance_id,id,x,y,wire:null|{network_id,connected,rated_w,connections},generator:null|{circuit_id,rated_w,stored_j,capacity_j}}。只列有 Wire 或 Generator 组件的可见已建成建筑。connections 为四方向位掩码 Left=1、Right=2、Up=4、Down=8。额定功率和储能量不等于实时负载。
-- power.circuits({world_id?}) → {world_id, circuits:[{circuit_id,watts_used,watts_needed_when_active,watts_generated,potential_watts_generated,max_safe_w,overloaded,joules_available,battery_min_pct,wire_count,generator_count,consumer_count,battery_count}]}。基于目标星体可见电线/发电机所属的真实 CircuitManager 电路 ID 汇总实时发电、用电、潜在负载、额定安全功率、过载状态与电池储能，按 circuit_id 升序。无电池时 battery_min_pct 为 null。
+- power.circuits({world_id?}) → {world_id, circuits:[{circuit_id,watts_used,watts_needed_when_active,watts_generated,potential_watts_generated,max_safe_w,overloaded,joules_available,battery_min_pct,wire_count,generator_count,consumer_count,battery_count}]}。基于目标星体可见电线/发电机所属的真实 CircuitManager 电路 ID 汇总实时发电、用电、潜在负载、额定安全功率、过载状态与电池储能，按 circuit_id 升序。电路尚未采样时 watts_used 为 null；无电池时 battery_min_pct 为 null。
 - utilities.inspect({area}) → {cells:[{x,y,explored,utilities:[{instance_id,id,kind,connected,connections,contents?,signal?}]}],count}。area 最多 128 格。kind=wire/logic/gas/liquid/solid；气液和运输轨道使用游戏网络显示连接位掩码；gas/liquid 带 contents（空管为 null，非空为 {element,mass_kg,temperature_c,disease_id,disease_count}）；solid 带 contents（空轨为 null，非空为 {id,mass_kg,temperature_c}）；logic 带 signal（LogicCircuitNetwork.OutputValue，无网络为 null）；未探索格只返回 x/y/explored=false。
 
 - utilities.build_path({building,cells:[[x,y],...],materials?:[id],priority:5}) → {placed,already_present,materials,skipped_total,reasons,skipped,unexpected:[{x,y}]}。使用游戏路径建造逻辑，支持 1×1 电线、气体管、液体管、自动化线（LogicWire）和运输轨道（SolidConduit）；cells 为 2..128 个不重复的正交相邻格子，顺序有意义，非法路径回 -32602 field=cells。全局越界回 -32001，面积/路径长度过大回 -32002。每格必须位于当前星体且已探索，否则整条路径不提交，回 -32008 reason=path_unavailable。调试立即建造及玩家正在拖动时不可提交。建筑、解锁、材料错误同 4.13；路径先检查结构、长度和坐标，再查询建筑定义和材料合法性。placed 为请求内实际新产生的对应建筑蓝图占格数，already_present 为请求内已存在相同完成建筑或蓝图的格数；其余报告 skipped reason=invalid_location。unexpected 列游戏工具实际新生成但不在请求路径内的对应蓝图格，工具可能按游戏规则重算路径。priority 应赋给所有本次新蓝图；不会改已有建筑。此接口不提供 dry_run 的可放保证。
 
 #### 4.21 清洁与收获
 
-- cleanup.list({world_id?,limit?,offset?}) → 分页结果并带 world_id。items 为 {instance_id,id,name,x,y,kind,marked,priority,available}；kind=sweep/harvest，清扫只列可见未入库物品，收获列可见植物；available 表示当前可标记。按 kind/instance_id 排序。
-- cleanup.set({kind,instance_id,marked,priority?:int}) → 同一 item。使用游戏标记/取消入口，priority 若给出为 1..9；不支持标记回 -32008 reason=cleanup_unavailable；不支持优先级回 reason=no_priority。该类待办独立于 M1 三类 counts，现有 event.orders_drained 仍只针对挖建拆。
+- cleanup.list({world_id?,limit?,offset?}) → 分页结果并带 world_id。items 为 {instance_id,id,name,x,y,kind,marked,priority,available,auto_harvest?}；kind=sweep/harvest，清扫只列可见未入库物品，收获列可见植物（带 auto_harvest 表示成熟自动收获开关）；available 表示当前可标记。按 kind/instance_id 排序。
+- cleanup.set({kind,instance_id,marked,priority?:int,auto_harvest?:bool}) → 同一 item。使用游戏标记/取消入口，priority 若给出为 1..9，harvest 另可通过 auto_harvest 修改成熟自动收获开关（sweep 传 auto_harvest 回 -32602）；不支持标记回 -32008 reason=cleanup_unavailable；不支持优先级回 reason=no_priority。该类待办独立于 M1 三类 counts，现有 event.orders_drained 仍只针对挖建拆。
 - cleanup.mop({area,marked:true,priority:5}) → M1 批量结果，affected 是成功设置/取消的格子数；skip reason 为 unexplored、already_marked、not_marked、invalid_location。调用游戏拖地工具的格子标记入口或取消回调，创建成功以标记层为准，取消成功表示调用游戏取消回调（对象可能等待清理）。调试立即建造时禁止标记，回 -32008 reason=cleanup_unavailable。
 - cleanup.inspect_mop({area}) → {cells:[{x,y,explored,marked,priority}],count}。area 最多128格。未探索格只返回坐标及 explored=false；无标记时 marked=false、priority=null。
 
@@ -513,6 +523,7 @@
 - printing.choose_duplicant({option_id}) → {accepted,option_id}。仅当前已打开的打印舱选人界面里的实际候选，走游戏的选择/确认入口；界面未就绪回 -32008 reason=printing_not_ready，候选已变化回 -32007。
 - printing.choose_care_package({option_id}) → {accepted,option_id}。仅当前已打开的打印舱界面里的实际物资包候选，走 CarePackageContainer.SelectDeliverable 与界面确认入口；界面未就绪回 -32008 reason=printing_not_ready，候选已变化回 -32007。
 - printing.reject({}) → {available,time_remaining_s,total_wait_s,world_id,options,care_packages,unavailable_option_count}。当前星体打印舱已就绪时通过游戏拒绝本次选项；否则回 -32008 reason=printing_not_ready。
+- camera.focus({x,y,zoom?:float}) → {x,y,world_id,orthographic_size}。将玩家画面平滑移动到全局坐标 (x,y)（若该格属于另一已发现星体则先切换至该星体），zoom 可选范围 2.0..20.0；无 CameraController 回 -32008 reason=camera_unavailable。
 
 ## 5. 事件
 
@@ -540,4 +551,5 @@
   以及地图上的 `+` 和 `x`、`world.inspect` 的 `orders`、复制人的持久编号、`event.orders_drained`。
 - M2：4.15–4.22，星体、批量观测、资源、建筑实例、研究、复制人、房间、网络观测、清洁收获、日程与打印舱。
 - M3：在 M2 基础上扩展自动化线与运输轨道建造、设备精细开关/配方队列/存储与元素过滤器、实时电路负载与气/液/固管内介质与逻辑信号、病菌与辐射图层及单格检查、日程时间块编辑、打印舱物资包选择。
-- 尚未支持：农业/牧场精细操作、太空火箭航行控制、历史趋势报表、复制人差事改写。
+- M4：新增同帧多点建造预检、种植箱/农耕砖选种与成熟自动收获、通用自动化阈值/范围/容量/阀门/信号开关/滑块读写、复制人紧急强制移动、观战镜头定位，以及属性精简与冷态数值规范化。
+- 尚未支持：小动物牧场精细配置、太空火箭航行控制、历史趋势报表、复制人差事改写。

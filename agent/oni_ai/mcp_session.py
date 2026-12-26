@@ -18,9 +18,13 @@ CHANGE_METHODS = frozenset({
     "time.pause", "time.resume", "time.set_speed", "orders.dig", "orders.build",
     "orders.deconstruct", "orders.cancel", "orders.set_priority",
     "world.select", "buildings.set_priority", "buildings.assign", "buildings.set_storage_policy",
+    "buildings.set_enabled", "buildings.set_recipe_queue", "buildings.set_storage_filter",
+    "buildings.set_element_filter", "buildings.set_planting", "buildings.set_control",
     "research.select", "research.cancel", "duplicants.set_work_priority", "duplicants.learn_skill",
-    "duplicants.set_food_permission", "utilities.build_path", "cleanup.set", "cleanup.mop",
-    "schedules.assign", "schedules.duplicate", "printing.open", "printing.choose_duplicant", "printing.reject",
+    "duplicants.set_food_permission", "duplicants.move_to", "utilities.build_path", "cleanup.set", "cleanup.mop",
+    "schedules.assign", "schedules.duplicate", "schedules.set_blocks",
+    "printing.open", "printing.choose_duplicant", "printing.choose_care_package", "printing.reject",
+    "camera.focus",
 })
 
 
@@ -35,7 +39,7 @@ def bridge_error_text(exc: BridgeError) -> str:
         -32002: "缩小区域、减少返回列表 limit 或分批操作；按各工具的面积上限。",
         -32003: "先重新观察并核对待办，确认上次指令结果后再决定重试。",
         -32004: "用 list_buildings 搜索建筑 ID，再用 get_building 核对详情。",
-        -32005: "当前桥接尚未提供管线类建造。",
+        -32005: "管线类建筑（电线、气/液管、自动化线、运输轨道）请改用 build_utility_path 工具下单。",
         -32006: "用 list_buildings(only_available=true) 查看当前可用建筑。",
         -32007: "重新查询对应的列表或详情，使用当前游戏提供的 ID。",
         -32008: "查看游戏状态及 data.reason，满足条件后再操作。",

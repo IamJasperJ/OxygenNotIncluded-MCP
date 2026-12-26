@@ -97,6 +97,8 @@ class BuildingInstanceDetails(BuildingInstance):
     recipes: NotRequired[list[JsonObject] | None]
     storage_filter: NotRequired[JsonObject | None]
     element_filter: NotRequired[JsonObject | None]
+    plantable: NotRequired[JsonObject | None]
+    controls: NotRequired[JsonObject | None]
 
 
 class ResearchQueue(TypedDict):
@@ -206,7 +208,7 @@ class PowerItem(TypedDict):
 
 class PowerCircuitInfo(TypedDict):
     circuit_id: int
-    watts_used: float
+    watts_used: float | None
     watts_needed_when_active: float
     watts_generated: float
     potential_watts_generated: float

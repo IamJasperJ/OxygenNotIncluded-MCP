@@ -14,6 +14,8 @@ SYMBOLS = {
     "base": "?@PB=H+x#~., ",
     "oxygen": "?#0123456789",
     "temperature": "? 0123456789",
+    "disease": "?.123456789",
+    "radiation": "?.123456789",
 }
 
 
@@ -25,7 +27,7 @@ async def scan_map(
     if region.size > MAX_SCAN_CELLS:
         raise ValueError(f"扫描区域最多包含 {MAX_SCAN_CELLS} 格")
     if overlay not in SYMBOLS:
-        raise ValueError("overlay 必须为 base、oxygen 或 temperature")
+        raise ValueError("overlay 必须为 base、oxygen、temperature、disease 或 radiation")
     if not isinstance(symbols, str) or any(symbol not in SYMBOLS[overlay] for symbol in symbols):
         raise ValueError("symbols 必须是当前图层的字符")
     if type(limit) is not int or not 1 <= limit <= MAX_RUNS:

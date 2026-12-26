@@ -539,7 +539,7 @@ class MockGame:
             return dict(
                 protocol=PROTOCOL,
                 server="oni-ai-bridge",
-                server_version="0.3.0",
+                server_version="0.4.0",
                 game_build=652372,
                 in_game=self.loaded,
                 capabilities=list(METHODS),
@@ -919,9 +919,90 @@ class MockGame:
             self._remember_pending_orders()
         return result
 
+    def _preview_many(self, params: JsonObject) -> JsonObject:
+        id = params.get("building")
+        if not isinstance(id, str):
+            invalid("building")
+        raw_points = params.get("points")
+        if not isinstance(raw_points, list) or not raw_points:
+            invalid("points")
+        points: list[tuple[int, int]] = []
+        seen: set[tuple[int, int]] = set()
+        for entry in raw_points:
+            if (not isinstance(entry, list) or len(entry) != 2
+                    or any(type(v) is not int or not -(2**31) <= v < 2**31 for v in entry)):
+                invalid("points")
+            pt = (entry[0], entry[1])
+            if pt not in seen:
+                seen.add(pt)
+                points.append(pt)
+        orientation = params.get("orientation", "Neutral")
+        if not isinstance(orientation, str) or orientation not in ("Neutral", "R90", "R180", "R270", "FlipH", "FlipV"):
+            invalid("orientation")
+        materials = params.get("materials")
+        if materials is not None and (not isinstance(materials, list) or any(not isinstance(m, str) for m in materials)):
+            invalid("materials")
+        definition = CATALOG.get(id)
+        if definition is not None:
+            if orientation not in ORIENTATIONS[definition.rotations]:
+                invalid("orientation")
+            slots = self._material_options(definition)
+            if materials is not None and (
+                len(materials) != len(slots) or any(
+                    material not in {option["id"] for option in slot["options"]}
+                    for material, slot in zip(materials, slots)
+                )
+            ):
+                invalid("materials")
+        if len(points) > 64:
+            raise BridgeError(AREA_TOO_LARGE, "请求的区域过大")
+        if any(x < 0 or y < 0 or x >= self.width or y >= self.height for x, y in points):
+            raise BridgeError(OUT_OF_BOUNDS, "坐标或区域越界")
+        definition = self._find_building(id)
+        w, h = definition.w, definition.h
+        if orientation in ("R90", "R270"):
+            w, h = h, w
+        if any(x + w > self.width or y + h > self.height for x, y in points):
+            raise BridgeError(OUT_OF_BOUNDS, "坐标或区域越界")
+        if definition.utility:
+            raise BridgeError(UNSUPPORTED_BUILDING, "暂不支持管线类建筑")
+        if not self.management.building_available(definition):
+            raise BridgeError(BUILDING_LOCKED, "建筑尚未解锁")
+        selected = materials if materials is not None else [slot["options"][0]["id"] for slot in self._material_options(definition)]
+        pending = set().union(*(
+            order.structure.cells() for order in self.building_orders.values()
+            if order.type == "build" and CATALOG[order.structure.building].is_structure == definition.is_structure
+        ))
+        results: list[JsonObject] = []
+        for x, y in points:
+            structure = Structure(id, x, y, w, h)
+            footprint = structure.cells()
+            row: JsonObject = {"x": x, "y": y, "footprint": structure.footprint()}
+            if not footprint <= self.explored_cells:
+                row.update(placed=0, reason="unexplored")
+                results.append(row)
+                continue
+            occupied = any(
+                any(CATALOG[item.building].is_structure == definition.is_structure
+                    for item in self._structures_at(cx, cy))
+                for cx, cy in footprint
+            )
+            crosses_world = any(not self._in_active_world(cx, cy) for cx, cy in footprint)
+            no_floor = definition.placement == "OnFloor" and (
+                y == 0 or any(self.inspect(cx, y - 1).get("state") != "solid" for cx in range(x, x + w))
+            )
+            if occupied or crosses_world or no_floor or pending & footprint:
+                row.update(placed=0, reason="invalid_location", detail="需要地基" if no_floor else "此处无法放置建筑")
+            else:
+                row["placed"] = 1
+            results.append(row)
+        return {"building": id, "orientation": orientation, "materials": selected, "results": results}
+
     def _handle_orders(self, method: str, params: JsonObject) -> JsonObject:
         if method == "orders.build":
             return self._build(params)
+        if method == "orders.preview_many":
+            return self._preview_many(params)
         if method == "orders.deconstruct":
             return self._deconstruct(params)
         if method == "orders.dig":

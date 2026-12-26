@@ -139,6 +139,7 @@ namespace OniAiBridge.GameApi
                     ResetOrdersTracking();
                     cancelledDiggables.Clear();
                     oxygenWorld = null;
+                    caloriesSampledAt = 0;
                     ResetPrintingOffers(null);
                     Emit("event.game_unloaded", new JObject());
                 }
@@ -147,6 +148,7 @@ namespace OniAiBridge.GameApi
             if (!wasLoaded)
             {
                 oxygenWorld = null;
+                caloriesSampledAt = 0;
                 ResetOrdersTracking();
                 cancelledDiggables.Clear();
                 lastCycle = Cycle;

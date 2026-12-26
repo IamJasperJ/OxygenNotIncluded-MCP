@@ -236,6 +236,7 @@ namespace OniAiBridge.Net
         private void Read(Connection connection)
         {
             bool hello = false;
+            var input = new BufferedStream(connection.Stream, 4096);
             try
             {
                 while (running)
@@ -244,7 +245,7 @@ namespace OniAiBridge.Net
                     byte[] line;
                     try
                     {
-                        line = ReadLine(connection.Stream);
+                        line = ReadLine(input);
                     }
                     catch (RpcException error)
                     {

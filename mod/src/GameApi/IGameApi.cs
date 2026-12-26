@@ -126,6 +126,8 @@ namespace OniAiBridge.GameApi
         JObject Build(string id, string orientation, IList<string> materials, int priority, bool dryRun,
             bool batch, Func<IList<GridPoint>> resolveCells);
 
+        JObject PreviewMany(string id, string orientation, IList<string> materials, Func<IList<GridPoint>> resolvePoints);
+
         JObject Deconstruct(IList<GridPoint> cells, bool includeUtilities);
 
         JObject ListOrders(ICollection<string> types, int limit);

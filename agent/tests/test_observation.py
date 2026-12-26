@@ -100,8 +100,15 @@ async def test_search_batches_single_cell_buildings():
         await client.stats(reset=True)
         result = await find_build_locations(client, "Ladder", area, limit=64)
         assert result["checked"] == 64 and result["remaining"] == 0 and result["batched"]
-        assert (await client.stats())["methods"]["orders.build"]["count"] == 2
+        methods = (await client.stats())["methods"]
+        assert methods["orders.preview_many"]["count"] == 1 and "orders.build" not in methods
         for entry in result["candidates"] + result["rejected"]:
             result_one = await client.build("Ladder", x=entry["x"], y=entry["y"], dry_run=True)
             assert entry["result"] == result_one
+        # Legacy fallback when connecting to an older mod without orders.preview_many.
+        client.hello["capabilities"].remove("orders.preview_many")
+        await client.stats(reset=True)
+        legacy = await find_build_locations(client, "Ladder", area, limit=64)
+        assert legacy["checked"] == 64 and legacy["remaining"] == 0 and legacy["batched"]
+        assert (await client.stats())["methods"]["orders.build"]["count"] == 2
         assert not game.building_orders and game.paused

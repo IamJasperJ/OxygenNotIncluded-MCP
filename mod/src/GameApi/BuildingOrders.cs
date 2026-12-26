@@ -237,6 +237,104 @@ namespace OniAiBridge.GameApi
             return result;
         }
 
+        public JObject PreviewMany(string id, string orientationName, IList<string> materials, Func<IList<GridPoint>> resolvePoints)
+        {
+            var def = LookupBuilding(id);
+            var orientation = (Orientation)Enum.Parse(typeof(Orientation), orientationName);
+            var world = ClusterManager.Instance.activeWorld;
+            List<Tag>[] slots = null;
+            if (def != null)
+            {
+                if (!AllowsOrientation(def.PermittedRotations, orientation))
+                {
+                    throw Protocol.Invalid("orientation");
+                }
+                if (materials != null)
+                {
+                    slots = MaterialOptions(def, world);
+                    if (materials.Count != slots.Length || materials.Where((name, i) =>
+                        !slots[i].Any(tag => tag.Name == name)).Any())
+                    {
+                        throw Protocol.Invalid("materials");
+                    }
+                }
+            }
+            var points = resolvePoints();
+            if (def == null) throw UnknownBuilding(id);
+            var offsets = def.PlacementOffsets.Select(offset => Rotatable.GetRotatedCellOffset(offset, orientation)).ToArray();
+            int left = offsets.Min(offset => offset.x);
+            int bottom = offsets.Min(offset => offset.y);
+            int width = offsets.Max(offset => offset.x) - left + 1;
+            int height = offsets.Max(offset => offset.y) - bottom + 1;
+            foreach (var point in points)
+            {
+                if (point.X + (long)width > Width || point.Y + (long)height > Height)
+                {
+                    throw new RpcException(-32001, "坐标或区域越界");
+                }
+            }
+            if (IsUtilityLayer(def.ObjectLayer)) throw new RpcException(-32005, "暂不支持管线类建筑");
+            if (!IsAvailable(def)) throw new RpcException(-32006, "建筑尚未解锁");
+            slots = slots ?? MaterialOptions(def, world);
+            if (materials == null && slots.Any(options => options.Count == 0))
+            {
+                throw Protocol.Invalid("materials");
+            }
+            var selected = slots.Select((options, i) => materials == null ? options[0]
+                : options.First(tag => tag.Name == materials[i])).ToList();
+            var rows = new JArray();
+            GameObject preview = def.BuildingPreview == null ? null : UnityEngine.Object.Instantiate(def.BuildingPreview);
+            var previewRotatable = preview == null ? null : preview.GetComponent<Rotatable>();
+            try
+            {
+                if (previewRotatable != null) previewRotatable.SetOrientation(orientation);
+                foreach (var point in points)
+                {
+                    var row = new JObject {
+                        ["x"] = point.X, ["y"] = point.Y,
+                        ["footprint"] = Footprint(point.X, point.Y, width, height)
+                    };
+                    bool explored = true;
+                    for (int dy = 0; explored && dy < height; dy++)
+                    {
+                        for (int dx = 0; explored && dx < width; dx++)
+                        {
+                            explored = IsExplored(Grid.XYToCell(point.X + dx, point.Y + dy));
+                        }
+                    }
+                    if (!explored)
+                    {
+                        row["placed"] = 0;
+                        row["reason"] = "unexplored";
+                        rows.Add(row);
+                        continue;
+                    }
+                    int anchor = Grid.XYToCell(point.X - left, point.Y - bottom);
+                    if (preview != null) preview.transform.position = Grid.CellToPosCBC(anchor, def.SceneLayer);
+                    string reason;
+                    bool valid = def.IsValidPlaceLocation(preview ?? def.BuildingPreview, anchor, orientation, false, out reason, true);
+                    RemovePreviewLogicPorts(preview);
+                    row["placed"] = valid ? 1 : 0;
+                    if (!valid)
+                    {
+                        row["reason"] = "invalid_location";
+                        row["detail"] = GameText.Clean(reason ?? "");
+                    }
+                    rows.Add(row);
+                }
+            }
+            finally
+            {
+                RemovePreviewLogicPorts(preview);
+                if (preview != null) UnityEngine.Object.DestroyImmediate(preview);
+            }
+            return new JObject {
+                ["building"] = id, ["orientation"] = orientationName,
+                ["materials"] = new JArray(selected.Select(tag => tag.Name)),
+                ["results"] = rows
+            };
+        }
+
         private static void RemovePreviewLogicPorts(GameObject preview)
         {
             var ports = preview == null ? null : preview.GetComponent<LogicPorts>();

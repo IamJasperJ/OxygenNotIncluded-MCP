@@ -25,6 +25,10 @@ namespace OniAiBridge.GameApi
 
         private double oxygenPercentage;
 
+        private long caloriesSampledAt;
+
+        private double cachedCaloriesKcal;
+
         private JObject Duplicant(MinionIdentity identity)
         {
             var obj = identity.gameObject;
@@ -88,11 +92,7 @@ namespace OniAiBridge.GameApi
             {
                 duplicants.Add(Duplicant(identity));
             }
-            double calories = 0;
-            foreach (var edible in Components.Edibles.Items)
-            {
-                calories += edible.Calories / 1000.0;
-            }
+            double calories = TotalFoodCaloriesKcal();
             JObject pod = null;
             var pods = Components.Telepads.Items;
             foreach (var candidate in pods)
@@ -134,6 +134,23 @@ namespace OniAiBridge.GameApi
                 ["alerts"] = alerts.Snapshot(world),
                 ["research"] = ResearchState()
             };
+        }
+
+        private double TotalFoodCaloriesKcal()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (caloriesSampledAt != 0 && now - caloriesSampledAt < 2 * Stopwatch.Frequency)
+            {
+                return cachedCaloriesKcal;
+            }
+            double calories = 0;
+            foreach (var edible in Components.Edibles.Items)
+            {
+                if (edible != null) calories += edible.Calories / 1000.0;
+            }
+            cachedCaloriesKcal = calories;
+            caloriesSampledAt = now;
+            return calories;
         }
 
         private double OxygenPercentage(WorldContainer world)

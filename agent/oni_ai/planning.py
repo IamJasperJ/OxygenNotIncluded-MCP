@@ -14,8 +14,9 @@ Action = Literal[
     "dig", "build", "deconstruct", "cancel", "set_priority",
     "set_building_priority", "set_storage_policy", "assign_building",
     "set_building_enabled", "set_recipe_queue", "set_storage_filter", "set_element_filter",
+    "set_planting", "set_building_control",
     "select_research", "cancel_research", "set_work_priority", "learn_skill",
-    "set_food_permission", "set_cleanup", "mop", "assign_schedule", "duplicate_schedule",
+    "set_food_permission", "move_duplicant_to", "set_cleanup", "mop", "assign_schedule", "duplicate_schedule",
     "set_schedule_blocks", "build_utility_path",
 ]
 ACTION_METHODS = {
@@ -24,9 +25,11 @@ ACTION_METHODS = {
     "set_building_priority": "buildings.set_priority", "set_storage_policy": "buildings.set_storage_policy",
     "assign_building": "buildings.assign", "set_building_enabled": "buildings.set_enabled",
     "set_recipe_queue": "buildings.set_recipe_queue", "set_storage_filter": "buildings.set_storage_filter",
-    "set_element_filter": "buildings.set_element_filter", "select_research": "research.select",
+    "set_element_filter": "buildings.set_element_filter", "set_planting": "buildings.set_planting",
+    "set_building_control": "buildings.set_control", "select_research": "research.select",
     "cancel_research": "research.cancel", "set_work_priority": "duplicants.set_work_priority",
     "learn_skill": "duplicants.learn_skill", "set_food_permission": "duplicants.set_food_permission",
+    "move_duplicant_to": "duplicants.move_to",
     "set_cleanup": "cleanup.set", "mop": "cleanup.mop", "assign_schedule": "schedules.assign",
     "duplicate_schedule": "schedules.duplicate", "set_schedule_blocks": "schedules.set_blocks",
     "build_utility_path": "utilities.build_path",
@@ -39,12 +42,17 @@ MANAGEMENT_FIELDS = {
     "set_recipe_queue": ({"instance_id", "recipe_id", "count"}, set()),
     "set_storage_filter": ({"instance_id", "tags"}, set()),
     "set_element_filter": ({"instance_id", "tag"}, set()),
+    "set_planting": ({"instance_id", "seed_id"}, {"auto_harvest"}),
+    "set_building_control": ({"instance_id", "kind"}, {
+        "activate", "deactivate", "threshold", "activate_above", "max_capacity", "flow_kg_s", "on", "value",
+    }),
     "select_research": ({"tech_id"}, {"clear_queue"}),
     "cancel_research": ({"tech_id"}, set()),
     "set_work_priority": ({"duplicant_id", "chore_group_id", "priority"}, set()),
     "learn_skill": ({"duplicant_id", "skill_id"}, set()),
     "set_food_permission": ({"duplicant_id", "food_id", "allowed"}, set()),
-    "set_cleanup": ({"kind", "instance_id", "marked"}, {"priority"}),
+    "move_duplicant_to": ({"duplicant_id", "x", "y"}, set()),
+    "set_cleanup": ({"kind", "instance_id", "marked"}, {"priority", "auto_harvest"}),
     "mop": ({"area"}, {"marked", "priority"}),
     "assign_schedule": ({"schedule_index", "expected_name", "duplicant_id"}, set()),
     "duplicate_schedule": ({"schedule_index", "expected_name"}, {"name"}),
@@ -111,22 +119,36 @@ def _validate_management_step(action: str, params: JsonObject) -> list[tuple[int
             if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
                 raise ValueError(f"{field} 必须为字符串数组")
             continue
-        if field in {"instance_id", "duplicant_id", "storage_index", "schedule_index"}:
+        if field in {"instance_id", "duplicant_id", "storage_index", "schedule_index", "x", "y"}:
             if action == "assign_building" and field == "duplicant_id" and value is None:
                 continue
             _integer(value, field)
+        elif field == "seed_id":
+            if value is not None and not isinstance(value, str):
+                raise ValueError("seed_id 必须为字符串或 null")
+        elif field in {"activate", "deactivate", "threshold", "max_capacity", "flow_kg_s", "value"}:
+            if type(value) not in (int, float) or value != value or abs(value) == float("inf"):
+                raise ValueError(f"{field} 必须为有限数字")
         elif field == "count":
             _integer(value, field, -1)
         elif field == "priority":
             _integer(value, field, 0 if action == "set_work_priority" else 1,
                      5 if action == "set_work_priority" else 9)
-        elif field in {"only_fetch_marked", "clear_queue", "allowed", "marked", "enabled"}:
+        elif field in {"only_fetch_marked", "clear_queue", "allowed", "marked", "enabled", "auto_harvest", "activate_above", "on"}:
             if type(value) is not bool:
                 raise ValueError(f"{field} 必须为布尔值")
         elif not isinstance(value, str):
             raise ValueError(f"{field} 必须为字符串")
     if action == "set_cleanup" and params["kind"] not in ("sweep", "harvest"):
         raise ValueError("kind 必须为 sweep 或 harvest")
+    if action == "set_cleanup" and params["kind"] == "sweep" and "auto_harvest" in params:
+        raise ValueError("sweep 不支持 auto_harvest")
+    if action == "set_building_control" and params["kind"] not in (
+        "activation_range", "threshold", "capacity", "valve", "switch", "slider",
+    ):
+        raise ValueError("无效的 control kind")
+    if action == "move_duplicant_to":
+        return [(params["x"], params["y"])]
     if action == "mop":
         return area_cells(params["area"], limit=4096)
     if action == "build_utility_path":

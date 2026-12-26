@@ -79,6 +79,7 @@ namespace OniAiBridge.Handlers
             Register("orders.list", ListOrders);
             Register("orders.deconstruct", Deconstruct);
             Register("orders.build", Build);
+            Register("orders.preview_many", PreviewMany);
             Register("db.list_buildings", p => game.ListBuildings(
                 OptionalBool(p, "only_available", true), StringParam(p, "query", "")));
             Register("db.get_building", p => game.GetBuilding(StringParam(p, "id")));
@@ -226,6 +227,58 @@ namespace OniAiBridge.Handlers
             return game.Build(id, orientation, materials, priority, dryRun, batch, () => ResolveAreaCells(area));
         }
 
+        private JObject PreviewMany(JObject p)
+        {
+            string id = StringParam(p, "building");
+            var rawPoints = p["points"] as JArray;
+            if (rawPoints == null || rawPoints.Count == 0)
+            {
+                throw Protocol.Invalid("points");
+            }
+            var unique = new List<GridPoint>(rawPoints.Count);
+            var seen = new HashSet<GridPoint>();
+            foreach (var entry in rawPoints)
+            {
+                var pair = entry as JArray;
+                if (pair == null || pair.Count != 2 || pair[0].Type != JTokenType.Integer || pair[1].Type != JTokenType.Integer)
+                {
+                    throw Protocol.Invalid("points");
+                }
+                int px, py;
+                try { px = checked((int)pair[0]); py = checked((int)pair[1]); }
+                catch (OverflowException) { throw Protocol.Invalid("points"); }
+                var point = new GridPoint(px, py);
+                if (seen.Add(point)) unique.Add(point);
+            }
+            string orientation = StringParam(p, "orientation", "Neutral");
+            switch (orientation)
+            {
+                case "Neutral": case "R90": case "R180": case "R270": case "FlipH": case "FlipV":
+                    break;
+                default:
+                    throw Protocol.Invalid("orientation");
+            }
+            List<string> materials = null;
+            if (p["materials"] != null)
+            {
+                var list = p["materials"] as JArray;
+                if (list == null || list.Any(item => item.Type != JTokenType.String))
+                {
+                    throw Protocol.Invalid("materials");
+                }
+                materials = list.Values<string>().ToList();
+            }
+            if (unique.Count > 64)
+            {
+                throw new RpcException(-32002, "请求的区域过大");
+            }
+            return game.PreviewMany(id, orientation, materials, () =>
+            {
+                foreach (var pt in unique) Bounds(pt.X, pt.Y, 1, 1);
+                return unique;
+            });
+        }
+
         private JObject Hello(JObject p)
         {
             if (p["client"] == null || p["client"].Type != JTokenType.String)
@@ -241,7 +294,7 @@ namespace OniAiBridge.Handlers
             {
                 ["protocol"] = 0,
                 ["server"] = "oni-ai-bridge",
-                ["server_version"] = "0.3.0",
+                ["server_version"] = "0.4.0",
                 ["game_build"] = game.GameBuild,
                 ["in_game"] = game.InGame,
                 ["capabilities"] = new JArray(capabilities),

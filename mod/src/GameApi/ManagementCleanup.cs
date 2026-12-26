@@ -47,7 +47,9 @@ namespace OniAiBridge.GameApi
 
         private static JObject PlantRow(HarvestDesignatable plant)
         {
-            return CleanupRow(plant, CellOf(plant.gameObject), "harvest", plant.MarkedForHarvest, plant.CanBeHarvested());
+            var row = CleanupRow(plant, CellOf(plant.gameObject), "harvest", plant.MarkedForHarvest, plant.CanBeHarvested());
+            row["auto_harvest"] = plant.HarvestWhenReady;
+            return row;
         }
 
         public JObject CleanupList(int? worldId, PageRequest page)
@@ -67,7 +69,7 @@ namespace OniAiBridge.GameApi
                 throw Unavailable("no_priority");
         }
 
-        public JObject SetCleanup(string kind, int id, bool marked, int? priority)
+        public JObject SetCleanup(string kind, int id, bool marked, int? priority, bool? autoHarvest = null)
         {
             if (kind == "sweep")
             {
@@ -94,6 +96,7 @@ namespace OniAiBridge.GameApi
                 harvest.ForceCancelHarvest();
                 plant.MarkedForHarvest = false;
             }
+            if (autoHarvest.HasValue) plant.SetHarvestWhenReady(autoHarvest.Value);
             if (priority.HasValue) ApplyPriority(plant, priority.Value);
             return PlantRow(plant);
         }

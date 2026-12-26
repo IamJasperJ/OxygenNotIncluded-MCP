@@ -22,8 +22,12 @@ counts 是完整待办数，orders 可能截断；status 是游戏原文，dig.r
 alert 时重新观察，timeout 时检查待办状态。警报和超时本身不会自动暂停。
 M2 的 read_snapshot 和 inspect_many 在同次主线程调度读取；其他复合查询或旧版 mod 可能跨帧。执行前使用最近观测。重连或读档后重新观察并核对待办；
 断线可能发生在指令已执行而响应未收到时，先查现状再决定重试。
-能力以桥接 hello.capabilities 为准。当前提供观测、时间控制、挖建拆和待办管理，
-M2 支持星体、资源、建筑实例、研究、复制人及技能、房间和管线观测、清洁、日程和打印舱；先用 get_capabilities 确认是否已加载。
-电线、气管和液管用 build_utility_path 下单，路径必须正交相邻且可见；实际蓝图以返回值为准。自动化和运输轨道建造、设备专用配置仍待实现。操作手册也可从 oni://guide/operations 读取。
+能力以桥接 hello.capabilities 为准。当前（M0–M4）完整支持：
+- 观测与图层：base/oxygen/temperature/disease/radiation 五种地图图层、同帧 read_snapshot 与 inspect_many、镜头定位 focus_camera；
+- 挖建拆与高速选址：dig/build/deconstruct、同帧多点预检 find_build_locations / preview_builds、多步提交 execute_plan；
+- 管线与网络：build_utility_path 支持电线、气管、液管、自动化线（LogicWire）与运输轨道（SolidConduit）；list_power_circuits 查实时电路负载与储能，inspect_utilities 查管内介质与逻辑信号；
+- 设施与农业自动化：inspect_building_instance 查开关、配方、过滤器、种植位（plantable）及通用自动化控制（controls）；支持 set_building_enabled、set_recipe_queue、set_storage_filter、set_element_filter、set_planting（选种/拔除/自动收获）、set_building_control（智能电池高低范围、温压传感器阈值、储箱容量、阀门流量、信号开关、通用滑块）；
+- 人员、日程与打印舱：复制人技能/优先级/食物许可、紧急移动 move_duplicant_to、日程时间块编辑 set_schedule_blocks、打印舱选复制人 choose_duplicant 与领物资包 choose_care_package。
+操作手册也可从 oni://guide/operations 读取。
 """
 

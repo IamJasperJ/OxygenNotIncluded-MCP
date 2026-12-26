@@ -7,7 +7,7 @@
 第四轮已在 Windows 编译通过（0 警告、0 错误），并完成构建 744825 的真实存档复测，
 记录在 `.gameref/runtime_test_2.md`。
 M0 后续实测见 `.gameref/runtime_test_3.md`。M1 初版已在 Windows 编译通过（0 警告、0 错误）。
-M2 新增殖民地管理、主动管线标记等接口，Windows 主机 SSH 连接当前不可用，M1 之后的源码尚未重新编译及真机验收。本机没有 dotnet 或游戏程序集，不进行本机编译。
+M0–M4 已全部在 Windows 编译通过（0 警告、0 错误），M0–M3 已完成实机 AI 游玩验证；本机没有 dotnet 或游戏程序集，使用 `tools/win_build.sh` 或 `tools/win_deploy.sh` 远程编译部署。
 
 ## 构建与安装
 
@@ -291,6 +291,13 @@ StateMachineController、StateMachineControllerExtensions、StateMachineExtensio
 Grid 病菌/辐射/光照索引器、ScheduleBlockType、护服类型，后续补完整设置、实时网络数据、危险图层、
 日程编辑、打印舱物资包和玩家移动命令。当前未声明这些尚无实现的方法。
 
-真机优先测试：M2 所有读取在暂停时与 UI 对比，星体切换、研究队列选择/取消、技能前置、个人优先级与床位分配；
+真机优先测试：M2–M4 所有读取在暂停时与 UI 对比，星体切换、研究队列选择/取消、技能前置、个人优先级与床位分配、种植箱选种与自动收获、智能电池与温控传感器阈值控制、复制人移动指令及镜头聚焦；
 在测试存档下检查管线路径、拖地/收获、打印舱选择和拒绝的游戏状态变化，并检查 Player.log 中的异常。
-M2 当前仅经过模拟服务测试及本地 API 签名静态核对。Windows SSH 连接被关闭，未编译、部署或运行本轮游戏 mod。
+
+## M3–M4 扩展与签名依据（服务版本 0.4.0）
+
+- **M3（`0.3.0`）**：新增病菌与辐射图层（`Grid.DiseaseIdx`/`DiseaseCount`/`Radiation`）、自动化线与运输轨道拖线（`ManagementUtilityPaths.cs` 结合 `KAnimGraphTileVisualizer` 实时连线同步）、实时电路与管内介质（`CircuitManager`、`ConduitFlow`、`SolidConduitFlow`、`LogicCircuitManager`）、设备启停/配方队列/存储与元素过滤（`BuildingEnabledButton`、`ComplexFabricator`、`TreeFilterable`、`Filterable`）、日程 24 时段编辑（`ScheduleManager`、`Database.ScheduleGroups`）及打印舱物资包领取（`CarePackageContainer`、`CarePackageInstanceData`）。
+- **M4（`0.4.0`）**：
+  - `BuildingOrders.cs`：`orders.preview_many` 单次主线程实例化一个临时 `BuildingPreview` 预检最多 64 个候选坐标，并在每次校验后清理 `LogicPorts` 临时可视端口。
+  - `ManagementControls.cs`：农业种植（`PlantablePlot`、`SingleEntityReceptacle`、`PlantableSeed`、`HarvestDesignatable`）、通用建筑控制（通过 `StateMachineControllerExtensions.GetInterfaceComponentOrSMI<T>` 统一读写 `IActivationRangeTarget`、`IThresholdSwitch`、`IUserControlledCapacity`、`ISingleSliderControl`，加上 `Valve` 与 `LogicSwitch`）、复制人紧急移动（`Navigator.CanReach` + `MoveToLocationMonitor.Instance.MoveToLocation`，通过缓存反射调用 `LogicSwitch.Toggle` 与 `MoveToLocationMonitor.Instance` 方法）和观战镜头聚焦（`CameraController.SetTargetPos`）。
+  - 性能与稳定性：`BridgeServer.cs` 读取流启用 `BufferedStream`；`OniGameApi.Observation.cs` 对全图食物千卡总量启用 2 秒真实时间缓存；`ManagementDuplicants.cs` 默认精简内部边界属性；`ManagementEnvironment.cs` 将未采样电路的负功率映射为 `null`。

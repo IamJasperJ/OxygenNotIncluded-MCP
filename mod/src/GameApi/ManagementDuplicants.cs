@@ -55,6 +55,14 @@ namespace OniAiBridge.GameApi
                 && resume.HasMasteredDirectlyRequiredSkillsForSkill(skill);
         }
 
+        private static bool IsInternalDerivedAttribute(string id)
+        {
+            return id != null && (
+                id.EndsWith("Min", StringComparison.Ordinal) ||
+                id.EndsWith("Max", StringComparison.Ordinal) ||
+                id.EndsWith("Delta", StringComparison.Ordinal));
+        }
+
         private static bool HasLocalizedName(string text)
         {
             return !string.IsNullOrEmpty(text) && text.IndexOf("MISSING.STRINGS.", StringComparison.Ordinal) < 0;
@@ -65,7 +73,7 @@ namespace OniAiBridge.GameApi
             return new JObject { ["id"] = trait.Id, ["name"] = GameText.Clean(trait.GetName()) };
         }
 
-        public JObject InspectDuplicant(int id)
+        public JObject InspectDuplicant(int id, bool includeInternalAttributes = false)
         {
             var dupe = DuplicantFor(id);
             var row = DuplicantRow(dupe);
@@ -91,6 +99,7 @@ namespace OniAiBridge.GameApi
             foreach (var attr in db.Attributes.resources.OrderBy(a => a.Id, StringComparer.Ordinal))
             {
                 if (attr == null || attr.Disabled) continue;
+                if (!includeInternalAttributes && IsInternalDerivedAttribute(attr.Id)) continue;
                 string attrName = GameText.Clean(attr.Name);
                 if (!HasLocalizedName(attrName)) continue;
                 // RUNTIME: lookup can be absent for model-specific attributes; total value matches status panel.
@@ -175,6 +184,21 @@ namespace OniAiBridge.GameApi
             }
             return new JObject { ["duplicant_id"] = id, ["skill_id"] = skillId,
                 ["mastered"] = resume.HasMasteredSkill(skillId), ["available_skill_points"] = resume.AvailableSkillpoints };
+        }
+
+        public JObject MoveDuplicantTo(int id, int x, int y)
+        {
+            var dupe = DuplicantFor(id);
+            int cell = Grid.XYToCell(x, y);
+            var navigator = dupe.GetComponent<Navigator>();
+            if (navigator == null) throw Unavailable("move_unavailable");
+            var worldId = WorldOf(CellOf(dupe.gameObject));
+            if (!IsExplored(cell) || !worldId.HasValue || WorldOf(cell) != worldId || !navigator.CanReach(cell))
+                throw Unavailable("unreachable");
+            var monitor = dupe.GetSMI<MoveToLocationMonitor.Instance>();
+            if (monitor == null) throw Unavailable("move_unavailable");
+            monitor.MoveToLocation(cell);
+            return new JObject { ["duplicant_id"] = id, ["x"] = x, ["y"] = y };
         }
 
         public JObject SetFoodPermission(int id, string foodId, bool allowed)

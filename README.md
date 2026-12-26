@@ -1,12 +1,12 @@
 # ai_oni
 
-让大模型通过本地桥接协议观测和操控《缺氧》（Oxygen Not Included）。M0 提供殖民地摘要、时间控制、字符地图、单格检查和事件订阅。M1 增加挖掘、建造、拆除、建筑目录、待办管理、主线程耗时统计和客户端等待。M2 增加星体、库存、建筑实例、研究、复制人管理、房间、电力与管线、清洁、日程和打印舱接口。
+让大模型通过本地桥接协议观测和操控《缺氧》（Oxygen Not Included）。M0 提供殖民地摘要、时间控制、字符地图、单格检查和事件订阅。M1 增加挖掘、建造、拆除、建筑目录、待办管理、主线程耗时统计和客户端等待。M2 增加星体、库存、建筑实例、研究、复制人管理、房间、电力与管线、清洁、日程和打印舱接口。M3 扩展自动化线与运输轨道建造、设备启停/配方队列/过滤器、实时电路与管内介质、病菌与辐射图层、日程时间块编辑和打印舱物资包。M4 新增同帧批量选址预检、种植箱/农耕砖选种与自动收获、通用自动化阈值/范围/容量/阀门/信号开关/滑块读写、复制人紧急移动和观战镜头定位。
 
 - `docs/PROTOCOL.md`：桥接协议的唯一契约。
 - `agent/oni_ai/`：asyncio 客户端、确定性模拟游戏、地图渲染和 stdio MCP 服务。
 - `agent/tests/`：基于模拟服务的协议和 MCP 端到端测试。
 - `mod/`：.NET Framework 4.8（`net48`）游戏内 C# 薄桥接源码及安装说明；
-  M0 已真实游戏验证；M1 初版已在 Windows 编译通过；M2 的 C# 源码尚待 Windows 重新编译及游戏验收，详见 mod/README.md。
+  M0–M4 已在 Windows 实机编译通过（零警告零错误），M0–M3 已完成实机 AI 游玩验证，详见 [mod/README.md](mod/README.md)。
 
 在仓库根目录使用已有 Python 3.14 虚拟环境，不需要安装本项目：
 
@@ -20,7 +20,7 @@ PYTHONPATH=agent agent/.venv/bin/python -m oni_ai.mock_game --port 8765
 agent/.venv/bin/python -m pytest agent/tests -q
 ```
 
-支持项目级 `.mcp.json` 的 MCP 客户端可从仓库根目录加载已注册的 `oni` 服务。配置使用 `agent/.venv/bin/python -m oni_ai.mcp_server`，设置 `PYTHONPATH=agent`。客户端若不以仓库为工作目录，请将命令和 `PYTHONPATH` 改成绝对路径。先启动模拟服务或安装 mod 并载入存档，再调用 `get_summary`、`view_area` 等工具；MCP 进程会在首次调用时连接。用 `ONI_BRIDGE_HOST`、`ONI_BRIDGE_PORT` 可覆盖默认 `127.0.0.1:8765`。
+支持项目级 `.mcp.json` 的 MCP 客户端可从仓库根目录加载已注册的 `oni` 服务（默认 `stdio`），也支持通过 `--transport streamable-http --host <IP> --port 8766 --allowed-hosts <HOST:*>` 以 Streamable HTTP 模式运行接入远端 MCP 网关（如 MCPHub）。配置使用 `agent/.venv/bin/python -m oni_ai.mcp_server`，设置 `PYTHONPATH=agent`。客户端若不以仓库为工作目录，请将命令和 `PYTHONPATH` 改成绝对路径。先启动模拟服务或安装 mod 并载入存档，再调用 `get_summary`、`view_area` 等工具；MCP 进程会在首次调用时连接。用 `ONI_BRIDGE_HOST`、`ONI_BRIDGE_PORT` 可覆盖默认 `127.0.0.1:8765`。
 
 地图原点在左下角，x 向右、y 向上；矩形参数 x、y 表示左下角，显示时最高 y 在首行。模拟世界 64×48，起始空腔在 x=24..40、y=18..30，建议先查看 `{x:22,y:16,w:21,h:17}`。
 
@@ -64,7 +64,7 @@ base 地图只画结构，打印舱所有占格都标 P；管线、背景墙仅�
 
 C# 构建、安装、签名依据和运行时待验证清单见 [mod/README.md](mod/README.md)。
 游戏 API 的事实依据是本地 `.gameref/api/`；公开成员使用强类型直接调用。
-使用 tools/win_build.sh 在 Windows 专用构建目录远程编译，不安装 mod；游戏验收由维护者执行。
+使用 `tools/win_build.sh` 在 Windows 专用构建目录远程编译（不安装 mod）；使用 `tools/win_deploy.sh` 一键编译并同步部署 C# Mod 与 Python MCP 服务。
 
 ## M1 玩家指令
 
@@ -105,7 +105,7 @@ wait(game_seconds=60, until_orders_done=false, stop_on_alert=true, real_timeout_
 建议每次接手殖民地先调用 `observe()`。它合并摘要、带坐标尺的地图和前 20 项待办，
 默认以当前星体的打印舱为中心，缺少打印舱时定位该星体的复制人，再退到星体中心。
 默认地图为 41×25，可以通过 `w`、`h` 调整，或同时提供 `x`、`y` 指定左下角。
-地图自动裁剪到当前星体，`overlay` 支持 base、oxygen 和 temperature。
+地图自动裁剪到当前星体，`overlay` 支持 base、oxygen、temperature、disease 和 radiation。
 连接到尚未提供 `orders.list` 的旧版 mod 时，概览会注明待办查询不可用。
 
 `inspect_area(area={"rect":{"x":28,"y":21,"w":4,"h":4}})` 一次返回区域内每格的完整信息，
@@ -113,7 +113,7 @@ wait(game_seconds=60, until_orders_done=false, stop_on_alert=true, real_timeout_
 未探索的格子只返回坐标和 `explored=false`。
 
 `find_build_locations(building="Outhouse", area={"rect":{"x":28,"y":22,"w":5,"h":1}})`
-预检候选左下角（1×1 建筑会分批合并请求），返回可放位置、实际材料、占地及拒绝原因。最多检查 64 个不同位置，
+预检候选左下角（支持 `orders.preview_many` 时单次批量预检全部坐标，旧版 mod 对 1×1 建筑分批合并请求），返回可放位置、实际材料、占地及拒绝原因。最多检查 64 个不同位置，
 默认找到 10 个后停止，`checked` 和 `remaining` 表示已查与未查数量。
 可用 `orientation`、`materials` 指定朝向和材料。占地越过世界边界的候选会记录错误并继续检查后续位置。
 
@@ -213,6 +213,14 @@ M1 orders.build 仍不接受管线；独立使用 build_utility_path。
 个人及设施优先级、分配、模拟管线连接、清洁收获与拖地、日程和候选生命周期。
 这些是确定性协议测试用模型；工作速率、房间分区、路径代价、候选和科技内容均需以真实游戏为准。
 
-未接入的高优先级能力包括设备启停和材料过滤器完整配置、自动化与运输轨道的路径建造、管道内实时介质和网络流量、
-电路实时消费/过载、病菌/光照/辐射精细地图、日程块编辑、复制人移动命令、打印舱物资包选择。
-这些功能的缺失签名和真机验收项目见 [mod 说明](mod/README.md) 及 [架构文档](docs/ARCHITECTURE.md)。
+未接入的高优先级能力包括小动物牧场精细配置、太空火箭航行控制、历史趋势报表与复制人个体差事改写模式。
+这些功能的候选设计与真机验收项目见 [mod 说明](mod/README.md) 及 [架构文档](docs/ARCHITECTURE.md)。
+
+## M3–M4 自动化、农业与深度控制（协议 v0，服务版本 0.4.0）
+
+当前共 **63 个桥接方法、71 个 MCP 工具、9 种事件**（向下兼容 M0–M2）：
+
+- **五种观测图层与高速选址**：`view_area`、`read_snapshot`、`observe`、`scan_map` 均支持 `base`、`oxygen`、`temperature`、`disease`、`radiation`；`orders.preview_many` 支持单次主线程调度预检 64 个多格候选点，`find_build_locations` 自动启用批量加速。
+- **全类管线与实时网络**：`build_utility_path` 支持电线、气管、液管、自动化线（`LogicWire`）与运输轨道（`SolidConduit`）；`list_power_circuits` 查询实时电路负载与电池储能；`inspect_utilities` 查看气/液/固管内介质与逻辑信号。
+- **设备精细配置与通用自动化控制**：`set_building_enabled`（启停）、`set_recipe_queue`（加工队列，`-1` 无限）、`set_storage_filter` / `set_element_filter`（存储与元素过滤）、`set_building_control`（统一配置智能电池高低范围 `activation_range`、温压传感器 `threshold`、储箱 `capacity`、调节阀 `valve`、信号开关 `switch`、通用 `slider`）。
+- **农业、人员自救、日程与物资包**：`set_planting` 给种植箱/农耕砖选种或拔除并支持成熟自动收获；`move_duplicant_to` 紧急强制复制人移动自救；`set_schedule_blocks` 编辑 24 格日程时间块；`choose_care_package` 领取打印舱物资包；`focus_camera` 平滑定位玩家观战镜头。

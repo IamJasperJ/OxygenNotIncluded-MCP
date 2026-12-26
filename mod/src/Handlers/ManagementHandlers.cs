@@ -27,17 +27,21 @@ namespace OniAiBridge.Handlers
             Register("buildings.set_recipe_queue", SetRecipeQueue);
             Register("buildings.set_storage_filter", p => game.SetStorageFilter(Protocol.Integer(p, "instance_id"), RequiredStringList(p, "tags")));
             Register("buildings.set_element_filter", p => game.SetElementFilter(Protocol.Integer(p, "instance_id"), StringParam(p, "tag")));
+            Register("buildings.set_planting", SetPlanting);
+            Register("buildings.set_control", SetBuildingControl);
             Register("research.list", p => game.ResearchList(StringParam(p, "query", ""), OptionalBool(p, "only_available", false), Page(p)));
             Register("research.select", p => game.SelectResearch(StringParam(p, "tech_id"), OptionalBool(p, "clear_queue", false)));
             Register("research.cancel", p => game.CancelResearch(StringParam(p, "tech_id")));
             Register("duplicants.list", p => game.Duplicants(OptionalInt(p, "world_id"), Page(p)));
-            Register("duplicants.inspect", p => game.InspectDuplicant(Protocol.Integer(p, "duplicant_id")));
+            Register("duplicants.inspect", p => game.InspectDuplicant(
+                Protocol.Integer(p, "duplicant_id"), OptionalBool(p, "include_internal_attributes", false)));
             Register("duplicants.reachability", p => game.DuplicantReachability(
                 Protocol.Integer(p, "duplicant_id"), ResolveAreaCells(ValidateAreaSyntax(p), 128)));
             Register("duplicants.set_work_priority", WorkPriority);
             Register("duplicants.learn_skill", p => game.LearnSkill(Protocol.Integer(p, "duplicant_id"), StringParam(p, "skill_id")));
             Register("duplicants.set_food_permission", p => game.SetFoodPermission(
                 Protocol.Integer(p, "duplicant_id"), StringParam(p, "food_id"), RequiredBool(p, "allowed")));
+            Register("duplicants.move_to", MoveDuplicantTo);
             Register("rooms.list", p => game.Rooms(OptionalInt(p, "world_id"), Page(p)));
             Register("power.list", p => game.Power(OptionalInt(p, "world_id"), Page(p)));
             Register("power.circuits", p => game.PowerCircuits(OptionalInt(p, "world_id")));
@@ -59,6 +63,7 @@ namespace OniAiBridge.Handlers
             Register("printing.choose_duplicant", p => game.ChooseDuplicant(StringParam(p, "option_id")));
             Register("printing.choose_care_package", p => game.ChooseCarePackage(StringParam(p, "option_id")));
             Register("printing.reject", p => game.RejectPrinting());
+            Register("camera.focus", CameraFocus);
         }
 
         private static int? OptionalInt(JObject p, string field)
@@ -184,7 +189,64 @@ namespace OniAiBridge.Handlers
             int id = Protocol.Integer(p, "instance_id");
             bool marked = RequiredBool(p, "marked");
             int? priority = p["priority"] == null ? (int?)null : RequiredPriority(p);
-            return game.SetCleanup(kind, id, marked, priority);
+            bool? autoHarvest = null;
+            if (p["auto_harvest"] != null)
+            {
+                if (kind != "harvest" || p["auto_harvest"].Type != JTokenType.Boolean)
+                    throw Protocol.Invalid("auto_harvest");
+                autoHarvest = (bool)p["auto_harvest"];
+            }
+            return game.SetCleanup(kind, id, marked, priority, autoHarvest);
+        }
+
+        private JObject SetPlanting(JObject p)
+        {
+            int id = Protocol.Integer(p, "instance_id");
+            if (p["seed_id"] == null) throw Protocol.Invalid("seed_id");
+            string seedId = p["seed_id"].Type == JTokenType.Null ? null : StringParam(p, "seed_id");
+            bool? autoHarvest = p["auto_harvest"] == null ? (bool?)null : RequiredBool(p, "auto_harvest");
+            return game.SetPlanting(id, seedId, autoHarvest);
+        }
+
+        private JObject SetBuildingControl(JObject p)
+        {
+            int id = Protocol.Integer(p, "instance_id");
+            string kind = StringParam(p, "kind");
+            switch (kind)
+            {
+                case "activation_range": case "threshold": case "capacity":
+                case "valve": case "switch": case "slider":
+                    break;
+                default:
+                    throw Protocol.Invalid("kind");
+            }
+            return game.SetBuildingControl(id, kind, p);
+        }
+
+        private JObject MoveDuplicantTo(JObject p)
+        {
+            int id = Protocol.Integer(p, "duplicant_id");
+            int x = Protocol.Integer(p, "x");
+            int y = Protocol.Integer(p, "y");
+            Bounds(x, y, 1, 1);
+            return game.MoveDuplicantTo(id, x, y);
+        }
+
+        private JObject CameraFocus(JObject p)
+        {
+            int x = Protocol.Integer(p, "x");
+            int y = Protocol.Integer(p, "y");
+            double? zoom = null;
+            if (p["zoom"] != null)
+            {
+                var t = p["zoom"];
+                if (t.Type != JTokenType.Integer && t.Type != JTokenType.Float) throw Protocol.Invalid("zoom");
+                double z = (double)t;
+                if (double.IsNaN(z) || double.IsInfinity(z) || z < 2.0 || z > 20.0) throw Protocol.Invalid("zoom");
+                zoom = z;
+            }
+            Bounds(x, y, 1, 1);
+            return game.CameraFocus(x, y, zoom);
         }
 
         private JObject Mop(JObject p)
